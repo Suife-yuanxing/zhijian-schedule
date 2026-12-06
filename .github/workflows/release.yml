@@ -1,3 +1,117 @@
+name: Release
+
+# 打 tag（vX.Y.Z）时：构建 release APK → 生成条目级增量清单 → 建 Release 并上传资产。
+#
+# 为什么增量清单必须在发版时生成：
+#   客户端不能自己决定条目在 APK 里的位置 —— v2/v3 签名覆盖整个归档字节流，偏移一变签名就失效。
+#   所以区间表只能由「手上有新旧两个完整包」的服务端算出，客户端只按表搬运。
+#   详见 docs/adr/0005-slim-apk-and-entry-level-delta.md。
+#
+# 基线取上一个 Release 的 APK；取不到就跳过增量，只发全量 —— 更新链路照常可用。
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '要发布的 tag（如 v1.0.17）'
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+
+jobs:
+  release:
+    name: Build · Patch · Publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x ./gradlew
+
+      # secrets 不能直接出现在 if 条件里（Actions 不支持 secrets 上下文参与 if 求值），
+      # 所以先落到 env，再用 env 判断。
+      #
+      # 为什么没有密钥时是「跳过」而不是「debug 签名回落」：
+      #   debug 签名与正式签名证书不同，装不到已有用户设备上（INSTALL_FAILED_UPDATE_INCOMPATIBLE）；
+      #   而 UpdateChecker 取资产列表里第一个 .apk —— 一个 debug 签名的 app-release.apk 若排在
+      #   正式包前面，会被直接选中，等于把更新链路整个打断。宁可这一趟不发，也不发装不上的包。
+      #
+      # 为什么缺失密钥要让整个 job 失败，而不是只 warn 后 exit 0：
+      #   以前是「跳过但 job 成功」，于是 tag 推上去、Actions 显示绿勾，Release 其实没建出来。
+      #   v1.0.18 / v1.0.19 / v1.0.20 三次都这样静默漏发，直到人工去翻 Release 列表才发现。
+      #   发布是「要么真的发出去、要么明确红掉」的动作，不存在中间态。
+      - name: Prepare signing material
+        id: signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          missing=""
+          [ -z "$KEYSTORE_BASE64" ] && missing="$missing KEYSTORE_BASE64"
+          [ -z "$KEYSTORE_PASSWORD" ] && missing="$missing KEYSTORE_PASSWORD"
+          [ -z "$KEY_ALIAS" ] && missing="$missing KEY_ALIAS"
+          [ -z "$KEY_PASSWORD" ] && missing="$missing KEY_PASSWORD"
+          if [ -n "$missing" ]; then
+            echo "::error::缺少签名密钥 secret：$missing"
+            echo "::error::请在 Settings → Secrets and variables → Actions 配置后再重新发版（重跑本 workflow 即可）"
+            exit 1
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > keystore.jks
+          # storeFile 是相对**仓库根**解析的（build.gradle.kts 里 rootProject.file(...)），
+          # 而 keystore.jks 就解在仓库根，所以这里必须是 keystore.jks。
+          # 曾写成 ../keystore.jks，会解析到工作目录的上一级，与解出来的文件不是同一个位置。
+          {
+            echo "storeFile=keystore.jks"
+            echo "storePassword=$KEYSTORE_PASSWORD"
+            echo "keyAlias=$KEY_ALIAS"
+            echo "keyPassword=$KEY_PASSWORD"
+          } > keystore.properties
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
+      # 提前验证「这把密钥真的能用」：keystore 解不开、别名不存在、口令不对，都在这里就红，
+      # 不必等 4 分钟的 assembleRelease 跑到打包阶段才炸。
+      # 同时把证书指纹规范化后落盘，供后面校验构建产物用（这样不需要再额外配一个 secret）。
+      - name: Verify signing key is usable
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          keytool -list -v -keystore keystore.jks \
+            -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" > /tmp/keystore-info.txt \
+            || { echo "::error::keystore.jks 打不开，或别名/口令不对"; exit 1; }
+          grep -E 'Alias name|SHA256:' /tmp/keystore-info.txt || true
+          # keytool 的指纹行长这样：  SHA256: A1:A0:8A:...:FE:96
+          # apksigner 的是：          V2 Signer: certificate SHA-256 digest: a1a08a61...fe96
+          # 统一成 apksigner 的形式（小写、无分隔符）再比。
+          FP=$(grep -E '^\s*SHA256:' /tmp/keystore-info.txt | head -1 \
+            | sed 's/^[^:]*: *//' | tr -d ' :\t' | tr 'A-Z' 'a-z')
+          if [ -z "$FP" ]; then echo "::error::没能从 keystore 里读出证书指纹"; exit 1; fi
+          echo "$FP" > /tmp/expected-cert.txt
+          echo "期望的签名证书 SHA-256：$FP"
+
+      - name: Build release APK
+        run: ./gradlew :app:assembleRelease --console=plain
+
       - name: Collect APK metadata
         id: apk
         run: |
@@ -13,3 +127,121 @@
           echo "asset=$ASSET_NAME" >> "$GITHUB_OUTPUT"
           echo "size=$(stat -c%s "$ASSET_NAME")" >> "$GITHUB_OUTPUT"
           sha256sum "$ASSET_NAME"
+
+      # 兜底闸门：产物必须真的是上面那把正式密钥签的。
+      # 为什么要这一步：build.gradle.kts 在 keystore.properties 缺失时会静默回落 debug 签名，
+      # 而 debug 包装不到已有用户设备上（INSTALL_FAILED_UPDATE_INCOMPATIBLE），
+      # 且 UpdateChecker 会取资产列表里第一个 .apk —— 发出去等于把整条更新链路打断。
+      - name: Assert APK is release-signed
+        run: |
+          set -euo pipefail
+          APK="${{ steps.apk.outputs.path }}"
+          # ubuntu-latest 预置 Android SDK，ANDROID_HOME / ANDROID_SDK_ROOT 一般已设；
+          # 再兜一个 runner 镜像里的固定位置，免得环境变量改名就让发布卡死。
+          APKSIGNER=""
+          for SDK in "${ANDROID_HOME:-}" "${ANDROID_SDK_ROOT:-}" /usr/local/lib/android/sdk; do
+            [ -n "$SDK" ] || continue
+            [ -d "$SDK/build-tools" ] || continue
+            CAND=$(find "$SDK/build-tools" -name apksigner -type f 2>/dev/null | sort -V | tail -1)
+            if [ -n "$CAND" ]; then APKSIGNER="$CAND"; break; fi
+          done
+          if [ -z "$APKSIGNER" ]; then
+            echo "::error::找不到 apksigner（已试 ANDROID_HOME / ANDROID_SDK_ROOT / 默认路径）"
+            exit 1
+          fi
+          echo "apksigner: $APKSIGNER"
+          "$APKSIGNER" verify --print-certs "$APK" | tee /tmp/apk-certs.txt
+          ACTUAL=$(grep -i 'certificate SHA-256 digest' /tmp/apk-certs.txt | head -1 \
+            | sed 's/.*digest://' | tr -d ' :\t' | tr 'A-Z' 'a-z')
+          EXPECTED=$(cat /tmp/expected-cert.txt)
+          if [ "$ACTUAL" != "$EXPECTED" ]; then
+            echo "::error::APK 签名证书与 keystore 不一致（实际 $ACTUAL，期望 $EXPECTED）——拒绝发布"
+            exit 1
+          fi
+          echo "签名证书校验通过：$ACTUAL"
+
+      # 基线 = 上一个 Release 的 APK。失败是允许的（首次发版 / 上一版没带 APK）。
+      - name: Fetch previous APK as baseline
+        id: base
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          PREV_TAG=$(gh release list --exclude-drafts --limit 10 --json tagName \
+            --jq "[.[] | select(.tagName != \"$RELEASE_TAG\")][0].tagName")
+          if [ -z "$PREV_TAG" ] || [ "$PREV_TAG" = "null" ]; then
+            echo "没有可用的上一个版本，跳过增量"; exit 1
+          fi
+          echo "基线版本: $PREV_TAG"
+          mkdir -p .patch/old
+          gh release download "$PREV_TAG" --pattern '*.apk' --dir .patch/old --clobber
+          OLD_APK=$(find .patch/old -name '*.apk' | head -1)
+          if [ -z "$OLD_APK" ]; then echo "上一个 Release 没有 APK"; exit 1; fi
+          echo "old=$OLD_APK" >> "$GITHUB_OUTPUT"
+
+      - name: Generate delta manifest
+        id: patch
+        if: steps.base.outcome == 'success'
+        continue-on-error: true
+        run: |
+          python3 scripts/make-apk-patch.py \
+            "${{ steps.base.outputs.old }}" \
+            "${{ steps.apk.outputs.path }}" \
+            .patch/out
+          ls -l .patch/out
+
+      - name: Create Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$RELEASE_TAG" >/dev/null 2>&1 \
+            || gh release create "$RELEASE_TAG" --title "$RELEASE_TAG" --generate-notes --latest
+          gh release upload "$RELEASE_TAG" "${{ steps.apk.outputs.path }}" --clobber
+
+      # 同一个 Release 上只允许留一个 .apk。
+      # UpdateChecker 取的是资产列表里**第一个**以 .apk 结尾的资产，一旦并存两个，
+      # 用户下到哪个取决于排序，而不是我们想要的那个。这里按白名单删掉多余的。
+      - name: Prune duplicate APK assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          KEEP="${{ steps.apk.outputs.asset }}"
+          gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name' \
+            | grep -E '\.apk$' | while read -r name; do
+                if [ "$name" != "$KEEP" ]; then
+                  echo "删除多余资产：$name"
+                  gh release delete-asset "$RELEASE_TAG" "$name" --yes
+                fi
+              done
+          echo "当前 APK 资产："
+          gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name' | grep -E '\.apk$' || true
+
+      # 增量资产最后传，且允许失败：即使增量发不出去，全量更新依然可用。
+      - name: Upload delta assets
+        if: steps.patch.outcome == 'success'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ ! -f .patch/out/patch.json ] || [ ! -f .patch/out/patch.bin ]; then
+            echo "增量产物缺失，跳过"; exit 0
+          fi
+          gh release upload "$RELEASE_TAG" \
+            .patch/out/patch.json#patch.json \
+            .patch/out/patch.bin#patch.bin \
+            --clobber
+
+      - name: Remove signing material
+        if: always()
+        run: rm -f keystore.jks keystore.properties
+
+      - name: Summary
+        if: always()
+        run: |
+          echo "### Release $RELEASE_TAG" >> "$GITHUB_STEP_SUMMARY"
+          echo "- APK: ${{ steps.apk.outputs.asset }} (${{ steps.apk.outputs.size }} bytes)" >> "$GITHUB_STEP_SUMMARY"
+          if [ -f .patch/out/patch.bin ]; then
+            echo "- 增量: $(stat -c%s .patch/out/patch.bin) bytes" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "- 增量: 未生成（无基线或生成失败，本次只发全量）" >> "$GITHUB_STEP_SUMMARY"
+          fi
