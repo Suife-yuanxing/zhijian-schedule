@@ -135,3 +135,4 @@ PORT=18080 node tools/mock-jw/server.mjs
   「配置的教务地址」做同注册域校验，地址栏被清空时候选会被丢弃（不报错，只是不弹气泡）。
 - 用 `adb shell input text` 往地址栏灌 URL 时容易追加到已有内容后面，建议先
   `input keycombination 113 29`（Ctrl+A）再 `input keyevent 67` 删干净。
+
