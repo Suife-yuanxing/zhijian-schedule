@@ -118,10 +118,15 @@ jobs:
           APK=$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' | head -1)
           if [ -z "$APK" ]; then echo "没有找到 release APK"; exit 1; fi
           ASSET_NAME="PaperTimetable-${RELEASE_TAG}.apk"
-          echo "path=$APK" >> "$GITHUB_OUTPUT"
+          # 先按想要的资产名复制一份，后面直接上传这个副本。
+          # 为什么不用 gh 的 "path#name" 语法：那个 # 后面其实是 --label（展示用标签），
+          # 资产名仍是原文件名，于是 Release 上会出现 app-release.apk 这种与历史命名不一致的名字，
+          # 而且 --clobber 按名字对不上、删不掉旧的手工上传包，同一个版本会挂两个 .apk。
+          cp "$APK" "$ASSET_NAME"
+          echo "path=$ASSET_NAME" >> "$GITHUB_OUTPUT"
           echo "asset=$ASSET_NAME" >> "$GITHUB_OUTPUT"
-          echo "size=$(stat -c%s "$APK")" >> "$GITHUB_OUTPUT"
-          sha256sum "$APK"
+          echo "size=$(stat -c%s "$ASSET_NAME")" >> "$GITHUB_OUTPUT"
+          sha256sum "$ASSET_NAME"
 
       # 兜底闸门：产物必须真的是上面那把正式密钥签的。
       # 为什么要这一步：build.gradle.kts 在 keystore.properties 缺失时会静默回落 debug 签名，
@@ -191,8 +196,25 @@ jobs:
         run: |
           gh release view "$RELEASE_TAG" >/dev/null 2>&1 \
             || gh release create "$RELEASE_TAG" --title "$RELEASE_TAG" --generate-notes --latest
-          gh release upload "$RELEASE_TAG" \
-            "${{ steps.apk.outputs.path }}#${{ steps.apk.outputs.asset }}" --clobber
+          gh release upload "$RELEASE_TAG" "${{ steps.apk.outputs.path }}" --clobber
+
+      # 同一个 Release 上只允许留一个 .apk。
+      # UpdateChecker 取的是资产列表里**第一个**以 .apk 结尾的资产，一旦并存两个，
+      # 用户下到哪个取决于排序，而不是我们想要的那个。这里按白名单删掉多余的。
+      - name: Prune duplicate APK assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          KEEP="${{ steps.apk.outputs.asset }}"
+          gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name' \
+            | grep -E '\.apk$' | while read -r name; do
+                if [ "$name" != "$KEEP" ]; then
+                  echo "删除多余资产：$name"
+                  gh release delete-asset "$RELEASE_TAG" "$name" --yes
+                fi
+              done
+          echo "当前 APK 资产："
+          gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name' | grep -E '\.apk$' || true
 
       # 增量资产最后传，且允许失败：即使增量发不出去，全量更新依然可用。
       - name: Upload delta assets
