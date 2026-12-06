@@ -79,7 +79,7 @@ internal fun AppNavHost(
             startDestination = Routes.TODAY,
             route = Routes.TODAY_TAB,
             enterTransition = { rootTabGraphEnter(initialState, targetState) },
-            exitTransition = { rootTabGraphExit(initialState, targetState) },
+            exitTransition = { rootTabGraphExit(targetState) },
             popEnterTransition = {
                 // 反向扩散回到今日：今日页是被露出的一页，不能自己再淡入
                 rootTabGraphPopEnter(state.reveal.navigating, initialState)
@@ -91,7 +91,7 @@ internal fun AppNavHost(
                 enterTransition = { rootPageEnter(initialState, targetState) },
                 exitTransition = {
                     // 圆形扩散接管了这一程：旧页静止不动，由浮层的旧帧顶住圆外
-                    rootPageExit(initialState, targetState, state.reveal.navigating)
+                    rootPageExit(targetState, state.reveal.navigating)
                 },
             ) {
                 Box(
@@ -147,7 +147,7 @@ internal fun AppNavHost(
             startDestination = Routes.SCHEDULE,
             route = Routes.SCHEDULE_TAB,
             enterTransition = { rootTabGraphEnter(initialState, targetState) },
-            exitTransition = { rootTabGraphExit(initialState, targetState) },
+            exitTransition = { rootTabGraphExit(targetState) },
             popEnterTransition = { rootTabGraphPopEnter(state.reveal.navigating, initialState) },
             popExitTransition = { tabPopExit },
         ) {
@@ -157,7 +157,7 @@ internal fun AppNavHost(
                     // 反向扩散：课表是被露出的一页，不能自己再滑入，否则被收走的编辑页会留在下面成重影
                     rootPageEnter(initialState, targetState, state.reveal.navigating)
                 },
-                exitTransition = { rootPageExit(initialState, targetState, state.reveal.navigating) },
+                exitTransition = { rootPageExit(targetState, state.reveal.navigating) },
             ) {
                 Box(
                     Modifier
@@ -277,7 +277,7 @@ internal fun AppNavHost(
             // 入口卡二级页：图上这一层也不能淡入淡出，否则包裹层会盖掉
             // 实时展开卡片所需的「我的」页背景
             enterTransition = { profileTabGraphEnter(initialState, targetState) },
-            exitTransition = { profileTabExit(initialState, targetState) },
+            exitTransition = { profileTabExit(targetState) },
             popEnterTransition = { profileTabPopEnter(initialState) },
             popExitTransition = { profileTabPopExit(initialState) },
         ) {
@@ -286,7 +286,7 @@ internal fun AppNavHost(
                 enterTransition = { rootPageEnter(initialState, targetState) },
                 // 进出入口卡对应的二级页时，我的页保持原位：卡片是共享元素锚点，
                 // 若整页横滑会让收回落点跟着漂移。
-                exitTransition = { profileTabExit(initialState, targetState) },
+                exitTransition = { profileTabExit(targetState) },
                 popEnterTransition = { profileTabPopEnter(initialState) },
                 popExitTransition = { tabPopExit },
             ) {

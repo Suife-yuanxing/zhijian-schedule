@@ -10,11 +10,15 @@ import kotlinx.coroutines.launch
 /**
  * 底栏切页的落位窗口：上一次导航之后，至少隔这么久才允许下一次导航。
  *
- * 取值依据：tabSlide 的弹簧是 [Motion.SlideSpring]（0 阻尼、stiffness 420，约 220ms 落位），
- * 留 40ms 余量。落位窗口内的第二次导航会让 NavHost 内部的 AnimatedContent 走打断路径，
+ * 取值依据：景深横推的位移弹簧是 [Motion.SlideSpring]（阻尼比 1、stiffness 420，约 220ms 落位），
+ * 叠加的 fadeIn / scaleOut 是 [Motion.DUR_MEDIUM]（260ms）——**整段转场以 260ms 的那一条收尾**，
+ * 留 60ms 余量。落位窗口内的第二次导航会让 NavHost 内部的 AnimatedContent 走打断路径，
  * 而它处理不好（见 [TabSwitchQueue] 的类注释），所以这个窗口必须由队列保证。
+ *
+ * 2026-12-06 从 260 抬到 320：景深横推带 alpha 与缩放，旧版「不碰 alpha」那条保护没有了，
+ * 预算必须盖住 260ms 的收尾段，否则连点底栏会重新出现半透明幽灵帧。
  */
-internal const val TAB_SWITCH_SETTLE_BUDGET_MS: Long = 260L
+internal const val TAB_SWITCH_SETTLE_BUDGET_MS: Long = 320L
 
 /** 生产用的单调时钟（毫秒）。单测注入虚拟时钟替换它，让排队时机的契约可以确定性断言 */
 internal val systemMonotonicMs: () -> Long = { System.nanoTime() / 1_000_000L }

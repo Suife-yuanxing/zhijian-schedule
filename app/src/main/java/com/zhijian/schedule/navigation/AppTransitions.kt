@@ -55,22 +55,10 @@ internal val tabPopExit: ExitTransition =
  * 构造不出导航目的地，所以这一层只能靠编译 + 逐条等价核对 + 真机验收。
  *
  * 下标来自 [RootTab.index]，[tabSwitchForward] 用它决定方向性滑动的方向：
- * 往右切（下标变大），新页从右整页滑入、旧页向左整页滑出；往左切反向。
- * 页根都铺了不透明底色，滑动时不会透出旧页卡片。
+ * 往右切（下标变大），新页从右侧滑入、旧页向左退场；往左切反向。
+ * 页根都铺了不透明底色（与主题背景同色），旧页淡出时露出的底色与页面一致，不会出现色带。
  *
- * 方向性滑动的两条约束都是被真机复现钉住的（连点底栏时才出问题）：
- *
- * 1) **旧页的滑出距离必须等于新页的滑入距离**。曾经旧页只退 1/4，而
- *    AnimatedContent 是在「退出转场自己播完」时就把旧页content 摘掉的——
- *    270px 的弹簧比 1080px 的先收尾，旧页被摘走时新页还差几十像素没盖过来，
- *    左边缘会硬切一下（实测「今日→课表」会看到一条瞬间消失的旧页）。
- *    两边同距同弹簧 ⇒ 同时收尾，且两页edges 始终相接，任何一帧都是满屏。
- *
- * 2) **这条转场不能碰 alpha**。旧版旧页带 fadeOut(150ms)、新页不带 fadeIn：
- *    快速连点打断转场时，被重新指回目标的那一页 alpha 停在 0.1 左右，
- *    而入场转场里没有 alpha 动画去把它拉回 1——连续快速切换实测能抓到
- *    整页只剩 ~10% 不透明度的「幽灵帧」。两页都只做位移，alpha 恒为 1，
- *    打断多少次都不会留下半透明的页面。
+ * 转场本身的约束（两页位移之和为一整屏、落位预算必须盖住时长）见 [tabSlideEnter] 的说明。
  */
 internal fun NavDestination?.rootTab(): RootTab? {
     val hierarchy = this?.hierarchy ?: return null
@@ -91,6 +79,35 @@ internal fun tabSwitchForward(
     return from != null && to != null && to > from
 }
 
+/**
+ * 旧页退场时缩到的尺寸：88%。
+ *
+ * 纵深全靠这一条：旧页原地缩小 12%，读作「整页往屏幕深处退了一步」；
+ * 新页满尺寸从侧面滑入盖上来，读作「从近处过来」。一近一远，层次由此而来。
+ */
+private const val TAB_DEPTH_EXIT_SCALE = 0.88f
+
+/** 新页淡入的起点透明度：不完全透明起步，否则前几帧看不到「它从远处来」 */
+private const val TAB_DEPTH_ENTER_ALPHA = 0.35f
+
+/**
+ * 根 tab 切换的**景深推入**（2026-12-06 起）：新页整屏从一侧滑入并淡入，
+ * 旧页**原地**缩到 88% 并淡出（不做任何横向位移）。
+ *
+ * ## 为什么旧页不位移
+ * 第一版让旧页「退 40% + 缩小」，真机 10x 慢放抓到病灶帧：旧页左边缘被裁掉一条、
+ * 顶部徽标与文字重叠——`scaleOut` 与 `slideOutHorizontally` 在同一条转场里组合时，
+ * 缩放锚点不在页面中心，缩放读成了「被裁」而不是「缩小」。这不是参数问题，
+ * 靠调数值解决不了，所以改成**旧页零位移**：没有位移与缩放合成，锚点问题不成立。
+ *
+ * 代价是新页走满整屏行程（1.0），所以不再有「两页位移之和等于一整屏」那条约束——
+ * 旧页留在原地被新页盖住，任何一帧都不会露出页边缝隙。
+ *
+ * ## 落位窗口必须盖住本转场时长
+ * 本转场带 alpha，打断时「被重新指回目标的那一页 alpha 停在半途」会留下半透明幽灵帧——
+ * 旧版靠「不碰 alpha」回避，现在只能靠 [TabSwitchQueue] 的落位预算从源头消掉打断。
+ * 预算见 [TAB_SWITCH_SETTLE_BUDGET_MS]。
+ */
 internal fun tabSlideEnter(
     initialState: NavBackStackEntry,
     targetState: NavBackStackEntry,
@@ -99,19 +116,28 @@ internal fun tabSlideEnter(
     return slideInHorizontally(
         animationSpec = Motion.SlideSpring,
         initialOffsetX = { if (fromRight) it else -it },
-    )
+    ) +
+        fadeIn(
+            animationSpec = tween(durationMillis = Motion.DUR_MEDIUM, easing = Motion.EaseOut),
+            initialAlpha = TAB_DEPTH_ENTER_ALPHA,
+        )
 }
 
-internal fun tabSlideExit(
-    initialState: NavBackStackEntry,
-    targetState: NavBackStackEntry,
-): ExitTransition {
-    val toLeft = tabSwitchForward(initialState, targetState)
-    return slideOutHorizontally(
-        animationSpec = Motion.SlideSpring,
-        targetOffsetX = { if (toLeft) -it else it },
-    )
-}
+/**
+ * 旧页退场：**原地**缩到 [TAB_DEPTH_EXIT_SCALE] 并淡出，与两端身份无关，所以不接收参数。
+ *
+ * 不接收参数是刻意的：上一版它按方向做横向位移，才需要 [tabSwitchForward] 的结果；
+ * 现在位移全部交给新页，若还留着 `initialState` / `targetState` 两个不用的参数，
+ * 读代码的人会误以为方向仍参与其中。
+ */
+internal fun tabSlideExit(): ExitTransition =
+    scaleOut(
+        animationSpec = tween(durationMillis = Motion.DUR_MEDIUM, easing = Motion.EaseOut),
+        targetScale = TAB_DEPTH_EXIT_SCALE,
+    ) +
+        fadeOut(
+            animationSpec = tween(durationMillis = Motion.DUR_FAST, easing = Motion.EaseOut),
+        )
 
 // ---------- 「我的」入口卡 ↔ 二级页：共享容器变换 ----------
 
@@ -158,13 +184,14 @@ internal fun rootTabGraphEnter(
         tabEnter
     }
 
-/** 今日 / 课表 tab 图的退出 */
-internal fun rootTabGraphExit(
-    initialState: NavBackStackEntry,
-    targetState: NavBackStackEntry,
-): ExitTransition =
+/**
+ * 今日 / 课表 tab 图的退出。
+ *
+ * 只看「目标是谁」：退出转场与起点无关（旧页退场是原地缩放 + 淡出），所以不接收 `initialState`。
+ */
+internal fun rootTabGraphExit(targetState: NavBackStackEntry): ExitTransition =
     when {
-        targetState.isRootTab() -> tabSlideExit(initialState, targetState)
+        targetState.isRootTab() -> tabSlideExit()
         targetState.isInTabGraph() -> tabExit
         else -> pushExit
     }
@@ -201,15 +228,16 @@ internal fun rootPageEnter(
  * 今日 / 课表根页的退出。
  *
  * [revealHold] 两者都为 true：圆形扩散接管这一程时旧页静止不动，由浮层的旧帧顶住圆外。
+ *
+ * 与 [rootTabGraphExit] 同理：只看「目标是谁」，不接收 `initialState`。
  */
 internal fun rootPageExit(
-    initialState: NavBackStackEntry,
     targetState: NavBackStackEntry,
     revealHold: Boolean = false,
 ): ExitTransition =
     when {
         revealHold -> ExitTransition.None
-        targetState.isRootTab() -> tabSlideExit(initialState, targetState)
+        targetState.isRootTab() -> tabSlideExit()
         targetState.isInTabGraph() -> tabExit
         else -> pushExit
     }
@@ -230,14 +258,15 @@ internal fun profileTabGraphEnter(
         else -> tabEnter
     }
 
-/** 「我的」tab 图与「我的」根页的退出（两处原本逐字相同） */
-internal fun profileTabExit(
-    initialState: NavBackStackEntry,
-    targetState: NavBackStackEntry,
-): ExitTransition =
+/**
+ * 「我的」tab 图与「我的」根页的退出（两处原本逐字相同）。
+ *
+ * 与 [rootTabGraphExit] 同理：只看「目标是谁」，不接收 `initialState`。
+ */
+internal fun profileTabExit(targetState: NavBackStackEntry): ExitTransition =
     when {
         isProfileEntryRoute(targetState.destination.route) -> profileEntryHoldExit
-        targetState.isRootTab() -> tabSlideExit(initialState, targetState)
+        targetState.isRootTab() -> tabSlideExit()
         targetState.isInTabGraph() -> tabExit
         else -> pushExit
     }
