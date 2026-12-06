@@ -33,13 +33,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
  * （见 `app/src/test/java/com/zhijian/schedule/navigation/RootEntrancePolicyTest.kt`）。
  */
 internal object RootEntrancePolicy {
-    /** 参与入场闸门的根页路由（叶子路由，不是 tab 图路由——这条踩过） */
-    internal val rootRoutes: Set<String> =
-        setOf(
-            Routes.TODAY,
-            Routes.SCHEDULE,
-            Routes.PROFILE,
-        )
+    /** 参与入场闸门的根页路由（叶子路由，不是 tab 图路由——这条踩过）：由身份表派生，不手写 */
+    internal val rootRoutes: Set<String> = RootTabs.all.map { it.rootRoute }.toSet()
 
     /**
      * 这一次落定要不要播放分段入场。

@@ -49,10 +49,16 @@ internal val tabPopExit: ExitTransition =
         scaleOut(tween(durationMillis = Motion.DUR_FAST), targetScale = 0.98f)
 
 /**
- * 根 tab 按底栏顺序做方向性切换：往右切，新页从右整页滑入、旧页向左整页滑出；
- * 往左切反向。页根都铺了不透明底色，滑动时不会透出旧页卡片。
+ * 当前目的地所属的根 tab：沿 hierarchy 找图路由；不在任何 tab 图里时为 null。
  *
- * 两条约束都是被真机复现钉住的（连点底栏时才出问题）：
+ * 放在这里而不是 `RootTabs`：它依赖 `NavDestination`，而 JUnit4（无 Robolectric）里
+ * 构造不出导航目的地，所以这一层只能靠编译 + 逐条等价核对 + 真机验收。
+ *
+ * 下标来自 [RootTab.index]，[tabSwitchForward] 用它决定方向性滑动的方向：
+ * 往右切（下标变大），新页从右整页滑入、旧页向左整页滑出；往左切反向。
+ * 页根都铺了不透明底色，滑动时不会透出旧页卡片。
+ *
+ * 方向性滑动的两条约束都是被真机复现钉住的（连点底栏时才出问题）：
  *
  * 1) **旧页的滑出距离必须等于新页的滑入距离**。曾经旧页只退 1/4，而
  *    AnimatedContent 是在「退出转场自己播完」时就把旧页content 摘掉的——
@@ -66,19 +72,16 @@ internal val tabPopExit: ExitTransition =
  *    整页只剩 ~10% 不透明度的「幽灵帧」。两页都只做位移，alpha 恒为 1，
  *    打断多少次都不会留下半透明的页面。
  */
-internal fun NavBackStackEntry.tabIndex(): Int? =
-    when {
-        destination.hierarchy.any { it.route == Routes.TODAY_TAB } -> 0
-        destination.hierarchy.any { it.route == Routes.SCHEDULE_TAB } -> 1
-        destination.hierarchy.any { it.route == Routes.PROFILE_TAB } -> 2
-        else -> null
-    }
+internal fun NavDestination?.rootTab(): RootTab? {
+    val hierarchy = this?.hierarchy ?: return null
+    return RootTabs.all.firstOrNull { tab -> hierarchy.any { it.route == tab.graphRoute } }
+}
 
-internal fun NavBackStackEntry.isRootTab(): Boolean =
-    destination.route == Routes.TODAY ||
-        destination.route == Routes.SCHEDULE ||
-        destination.route == Routes.PROFILE
+internal fun NavBackStackEntry.tabIndex(): Int? = destination.rootTab()?.index
 
+internal fun NavBackStackEntry.isRootTab(): Boolean = RootTabs.isRootRoute(destination.route)
+
+/** 两端 tab 下标的先后决定方向：true = 往右切（新页从右侧进来） */
 internal fun tabSwitchForward(
     initialState: NavBackStackEntry,
     targetState: NavBackStackEntry,
@@ -139,14 +142,117 @@ internal val profileEntryHoldExit: ExitTransition =
         targetOffsetX = { -1 },
     )
 
-internal val tabRoutes = setOf(Routes.TODAY_TAB, Routes.SCHEDULE_TAB, Routes.PROFILE_TAB)
-
 /** 目标/起始页是否属于某个 tab 根图：用于区分「tab 切换」与「进入/退出二级页」 */
-internal fun NavBackStackEntry.isInTabGraph(): Boolean =
-    destination.hierarchy.any { node ->
-        val route = node.route
-        route != null && route in tabRoutes
+internal fun NavBackStackEntry.isInTabGraph(): Boolean = destination.rootTab() != null
+
+// ---------- 根 tab 与根页的转场选择（只做「选哪一条」，不改任何转场参数） ----------
+
+/** 今日 / 课表 tab 图的进入 */
+internal fun rootTabGraphEnter(
+    initialState: NavBackStackEntry,
+    targetState: NavBackStackEntry,
+): EnterTransition =
+    if (targetState.isRootTab() && initialState.isInTabGraph()) {
+        tabSlideEnter(initialState, targetState)
+    } else {
+        tabEnter
     }
+
+/** 今日 / 课表 tab 图的退出 */
+internal fun rootTabGraphExit(
+    initialState: NavBackStackEntry,
+    targetState: NavBackStackEntry,
+): ExitTransition =
+    when {
+        targetState.isRootTab() -> tabSlideExit(initialState, targetState)
+        targetState.isInTabGraph() -> tabExit
+        else -> pushExit
+    }
+
+/** 今日 / 课表 tab 图的 pop 进入；[revealNavigating] 必须由调用点在转场 lambda 内求值 */
+internal fun rootTabGraphPopEnter(
+    revealNavigating: Boolean,
+    initialState: NavBackStackEntry,
+): EnterTransition =
+    when {
+        revealNavigating -> EnterTransition.None
+        initialState.isInTabGraph() -> tabPopEnter
+        else -> popEnter
+    }
+
+/**
+ * 三个根页的进入。
+ *
+ * [revealHold] 只对课表为 true：反向扩散回到课表时课表是被露出的一页，
+ * 自己再滑入会留下被收走的编辑页重影；今日页不在编辑页的返回路径上，所以不判。
+ */
+internal fun rootPageEnter(
+    initialState: NavBackStackEntry,
+    targetState: NavBackStackEntry,
+    revealHold: Boolean = false,
+): EnterTransition =
+    when {
+        revealHold -> EnterTransition.None
+        initialState.isInTabGraph() -> tabSlideEnter(initialState, targetState)
+        else -> tabEnter
+    }
+
+/**
+ * 今日 / 课表根页的退出。
+ *
+ * [revealHold] 两者都为 true：圆形扩散接管这一程时旧页静止不动，由浮层的旧帧顶住圆外。
+ */
+internal fun rootPageExit(
+    initialState: NavBackStackEntry,
+    targetState: NavBackStackEntry,
+    revealHold: Boolean = false,
+): ExitTransition =
+    when {
+        revealHold -> ExitTransition.None
+        targetState.isRootTab() -> tabSlideExit(initialState, targetState)
+        targetState.isInTabGraph() -> tabExit
+        else -> pushExit
+    }
+
+/**
+ * 「我的」tab 图的进入。
+ *
+ * 「我的」家族**完全不读扩散状态**：入口卡展开 / 回收走 `ProfileEntryTransitions` + 图层重绘，
+ * 与圆形扩散是两条独立链路。所以这一组函数都不接收 `reveal` 参数。
+ */
+internal fun profileTabGraphEnter(
+    initialState: NavBackStackEntry,
+    targetState: NavBackStackEntry,
+): EnterTransition =
+    when {
+        isProfileEntryRoute(targetState.destination.route) -> profileEntryHoldEnter
+        targetState.isRootTab() && initialState.isInTabGraph() -> tabSlideEnter(initialState, targetState)
+        else -> tabEnter
+    }
+
+/** 「我的」tab 图与「我的」根页的退出（两处原本逐字相同） */
+internal fun profileTabExit(
+    initialState: NavBackStackEntry,
+    targetState: NavBackStackEntry,
+): ExitTransition =
+    when {
+        isProfileEntryRoute(targetState.destination.route) -> profileEntryHoldExit
+        targetState.isRootTab() -> tabSlideExit(initialState, targetState)
+        targetState.isInTabGraph() -> tabExit
+        else -> pushExit
+    }
+
+/** 「我的」tab 图与「我的」根页的 pop 进入（两处原本逐字相同） */
+internal fun profileTabPopEnter(initialState: NavBackStackEntry): EnterTransition =
+    when {
+        isProfileEntryRoute(initialState.destination.route) -> EnterTransition.None
+        initialState.isInTabGraph() -> tabPopEnter
+        else -> popEnter
+    }
+
+/** 「我的」tab 图的 pop 退出 */
+internal fun profileTabPopExit(initialState: NavBackStackEntry): ExitTransition =
+    if (isProfileEntryRoute(initialState.destination.route)) ExitTransition.None else tabPopExit
 
 /**
  * 底部 tab 切换：保存当前 tab 栈、恢复目标 tab 栈。
@@ -182,13 +288,7 @@ internal fun NavHostController.navigateToTab(route: String) {
 }
 
 /** 当前目的地所属 tab 的根页路由；不在任何 tab 图里时返回 null */
-private fun NavDestination.tabRootRoute(): String? =
-    when {
-        hierarchy.any { it.route == Routes.TODAY_TAB } -> Routes.TODAY
-        hierarchy.any { it.route == Routes.SCHEDULE_TAB } -> Routes.SCHEDULE
-        hierarchy.any { it.route == Routes.PROFILE_TAB } -> Routes.PROFILE
-        else -> null
-    }
+private fun NavDestination.tabRootRoute(): String? = rootTab()?.rootRoute
 
 /**
  * 把当前这颗 tab 的二级页全部弹掉，只留根页。

@@ -78,49 +78,20 @@ internal fun AppNavHost(
         navigation(
             startDestination = Routes.TODAY,
             route = Routes.TODAY_TAB,
-            enterTransition = {
-                if (targetState.isRootTab() && initialState.isInTabGraph()) {
-                    tabSlideEnter(initialState, targetState)
-                } else {
-                    tabEnter
-                }
-            },
-            exitTransition = {
-                when {
-                    targetState.isRootTab() -> tabSlideExit(initialState, targetState)
-                    targetState.isInTabGraph() -> tabExit
-                    else -> pushExit
-                }
-            },
+            enterTransition = { rootTabGraphEnter(initialState, targetState) },
+            exitTransition = { rootTabGraphExit(initialState, targetState) },
             popEnterTransition = {
                 // 反向扩散回到今日：今日页是被露出的一页，不能自己再淡入
-                if (state.reveal.navigating) {
-                    EnterTransition.None
-                } else if (initialState.isInTabGraph()) {
-                    tabPopEnter
-                } else {
-                    popEnter
-                }
+                rootTabGraphPopEnter(state.reveal.navigating, initialState)
             },
             popExitTransition = { tabPopExit },
         ) {
             composable(
                 route = Routes.TODAY,
-                enterTransition = {
-                    if (initialState.isInTabGraph()) {
-                        tabSlideEnter(initialState, targetState)
-                    } else {
-                        tabEnter
-                    }
-                },
+                enterTransition = { rootPageEnter(initialState, targetState) },
                 exitTransition = {
-                    when {
-                        // 圆形扩散接管了这一程：旧页静止不动，由浮层的旧帧顶住圆外
-                        state.reveal.navigating -> ExitTransition.None
-                        targetState.isRootTab() -> tabSlideExit(initialState, targetState)
-                        targetState.isInTabGraph() -> tabExit
-                        else -> pushExit
-                    }
+                    // 圆形扩散接管了这一程：旧页静止不动，由浮层的旧帧顶住圆外
+                    rootPageExit(initialState, targetState, state.reveal.navigating)
                 },
             ) {
                 Box(
@@ -175,52 +146,18 @@ internal fun AppNavHost(
         navigation(
             startDestination = Routes.SCHEDULE,
             route = Routes.SCHEDULE_TAB,
-            enterTransition = {
-                if (targetState.isRootTab() && initialState.isInTabGraph()) {
-                    tabSlideEnter(initialState, targetState)
-                } else {
-                    tabEnter
-                }
-            },
-            exitTransition = {
-                when {
-                    targetState.isRootTab() -> tabSlideExit(initialState, targetState)
-                    targetState.isInTabGraph() -> tabExit
-                    else -> pushExit
-                }
-            },
-            popEnterTransition = {
-                if (state.reveal.navigating) {
-                    EnterTransition.None
-                } else if (initialState.isInTabGraph()) {
-                    tabPopEnter
-                } else {
-                    popEnter
-                }
-            },
+            enterTransition = { rootTabGraphEnter(initialState, targetState) },
+            exitTransition = { rootTabGraphExit(initialState, targetState) },
+            popEnterTransition = { rootTabGraphPopEnter(state.reveal.navigating, initialState) },
             popExitTransition = { tabPopExit },
         ) {
             composable(
                 route = Routes.SCHEDULE,
                 enterTransition = {
                     // 反向扩散：课表是被露出的一页，不能自己再滑入，否则被收走的编辑页会留在下面成重影
-                    if (state.reveal.navigating) {
-                        EnterTransition.None
-                    } else if (initialState.isInTabGraph()) {
-                        tabSlideEnter(initialState, targetState)
-                    } else {
-                        tabEnter
-                    }
+                    rootPageEnter(initialState, targetState, state.reveal.navigating)
                 },
-                exitTransition = {
-                    when {
-                        // 圆形扩散接管了这一程：旧页静止不动，由浮层的旧帧顶住圆外
-                        state.reveal.navigating -> ExitTransition.None
-                        targetState.isRootTab() -> tabSlideExit(initialState, targetState)
-                        targetState.isInTabGraph() -> tabExit
-                        else -> pushExit
-                    }
-                },
+                exitTransition = { rootPageExit(initialState, targetState, state.reveal.navigating) },
             ) {
                 Box(
                     Modifier
@@ -339,67 +276,18 @@ internal fun AppNavHost(
             route = Routes.PROFILE_TAB,
             // 入口卡二级页：图上这一层也不能淡入淡出，否则包裹层会盖掉
             // 实时展开卡片所需的「我的」页背景
-            enterTransition = {
-                when {
-                    isProfileEntryRoute(targetState.destination.route) -> profileEntryHoldEnter
-                    targetState.isRootTab() && initialState.isInTabGraph() ->
-                        tabSlideEnter(initialState, targetState)
-                    else -> tabEnter
-                }
-            },
-            exitTransition = {
-                when {
-                    isProfileEntryRoute(targetState.destination.route) -> profileEntryHoldExit
-                    targetState.isRootTab() -> tabSlideExit(initialState, targetState)
-                    targetState.isInTabGraph() -> tabExit
-                    else -> pushExit
-                }
-            },
-            popEnterTransition = {
-                if (isProfileEntryRoute(initialState.destination.route)) {
-                    EnterTransition.None
-                } else if (initialState.isInTabGraph()) {
-                    tabPopEnter
-                } else {
-                    popEnter
-                }
-            },
-            popExitTransition = {
-                if (isProfileEntryRoute(initialState.destination.route)) {
-                    ExitTransition.None
-                } else {
-                    tabPopExit
-                }
-            },
+            enterTransition = { profileTabGraphEnter(initialState, targetState) },
+            exitTransition = { profileTabExit(initialState, targetState) },
+            popEnterTransition = { profileTabPopEnter(initialState) },
+            popExitTransition = { profileTabPopExit(initialState) },
         ) {
             composable(
                 route = Routes.PROFILE,
-                enterTransition = {
-                    if (initialState.isInTabGraph()) {
-                        tabSlideEnter(initialState, targetState)
-                    } else {
-                        tabEnter
-                    }
-                },
+                enterTransition = { rootPageEnter(initialState, targetState) },
                 // 进出入口卡对应的二级页时，我的页保持原位：卡片是共享元素锚点，
                 // 若整页横滑会让收回落点跟着漂移。
-                exitTransition = {
-                    when {
-                        isProfileEntryRoute(targetState.destination.route) -> profileEntryHoldExit
-                        targetState.isRootTab() -> tabSlideExit(initialState, targetState)
-                        targetState.isInTabGraph() -> tabExit
-                        else -> pushExit
-                    }
-                },
-                popEnterTransition = {
-                    if (isProfileEntryRoute(initialState.destination.route)) {
-                        EnterTransition.None
-                    } else if (initialState.isInTabGraph()) {
-                        tabPopEnter
-                    } else {
-                        popEnter
-                    }
-                },
+                exitTransition = { profileTabExit(initialState, targetState) },
+                popEnterTransition = { profileTabPopEnter(initialState) },
                 popExitTransition = { tabPopExit },
             ) {
                 Box(

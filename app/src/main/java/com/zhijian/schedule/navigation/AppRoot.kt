@@ -41,7 +41,6 @@ import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.zhijian.schedule.core.theme.CourseTheme
@@ -187,12 +186,7 @@ private fun AppScaffold(
             { route -> entryNavigator.request(route) }
         }
     val colors = LocalCourseColors.current
-    val tabs =
-        listOf(
-            TabItem(Routes.TODAY_TAB, Routes.TODAY, "今日", Icons.Filled.Star, Icons.Outlined.Star),
-            TabItem(Routes.SCHEDULE_TAB, Routes.SCHEDULE, "课表", Icons.Filled.DateRange, Icons.Outlined.DateRange),
-            TabItem(Routes.PROFILE_TAB, Routes.PROFILE, "我的", Icons.Filled.Person, Icons.Outlined.Person),
-        )
+    val tabs = RootTabs.all.map { it.tabItem() }
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination
     // 状态栏/手势条图标明暗跟随 App 内深色模式：enableEdgeToEdge 只在 onCreate 定过一次，
@@ -205,8 +199,9 @@ private fun AppScaffold(
         controller.isAppearanceLightStatusBars = !isDark
         controller.isAppearanceLightNavigationBars = !isDark
     }
-    // 浮岛只在三个 tab 根页显示；二级页隐藏（内容也不再为其预留空间）
-    val showBottomBar = tabs.any { tab -> tab.rootRoute == currentDestination?.route }
+    // 浮岛只在三个 tab 根页显示；二级页隐藏（内容也不再为其预留空间）。
+    // 比的是**叶子路由**（isRootRoute），不是 tab 归属：按归属判会在成绩页等二级页也显示浮岛
+    val showBottomBar = RootTabs.isRootRoute(currentDestination?.route)
     // 玻璃主题：把根内容录制成可折射背景图层（绘制指令级复用，零截屏；其余主题返回 null 零开销）。
     // 时钟由这里统一持有：录制层与浮岛共用同一拍，折射背景才不会落后于页面
     val preset = LocalCoursePreset.current
@@ -297,17 +292,15 @@ private fun AppScaffold(
                             fadeOut(tween(durationMillis = Motion.DUR_FAST)),
                 ) {
                     FloatingIslandBar(
-                        selectedIndex =
-                            tabs.indexOfFirst { tab ->
-                                currentDestination?.hierarchy?.any { it.route == tab.route } == true
-                            },
+                        // 选中下标按 **tab 归属**（停在成绩页时「我的」仍选中）；匹配不到必须是 -1
+                        selectedIndex = currentDestination.rootTab()?.index ?: -1,
                         itemCount = tabs.size,
                         metalClock = metalClock,
                         metalBackdrop = metalBackdrop,
                         collapse = islandCollapse,
                     ) {
                         tabs.forEach { tab ->
-                            val selected = currentDestination?.hierarchy?.any { it.route == tab.route } == true
+                            val selected = currentDestination.rootTab() == RootTabs.ofGraphRoute(tab.route)
                             var bounceTrigger by remember { mutableIntStateOf(0) }
                             IslandTabItem(
                                 tab = tab,
@@ -361,3 +354,28 @@ private tailrec fun Context.findWindow(): Window? =
         is ContextWrapper -> baseContext.findWindow()
         else -> null
     }
+
+/**
+ * 根 tab → 浮岛条目：图标是 Compose 类型，留在这一层，不进纯逻辑的身份表。
+ *
+ * `route` 填**图路由**（条目选中态与 `navigateToTab` 用它），`rootRoute` 填**根页路由**
+ * （「是否已在根页」与浮岛显隐用它）——两者不同名，不能互换。
+ */
+private fun RootTab.tabItem(): TabItem =
+    TabItem(
+        route = graphRoute,
+        rootRoute = rootRoute,
+        label = label,
+        iconFilled =
+            when (this) {
+                RootTab.Today -> Icons.Filled.Star
+                RootTab.Schedule -> Icons.Filled.DateRange
+                RootTab.Profile -> Icons.Filled.Person
+            },
+        iconOutlined =
+            when (this) {
+                RootTab.Today -> Icons.Outlined.Star
+                RootTab.Schedule -> Icons.Outlined.DateRange
+                RootTab.Profile -> Icons.Outlined.Person
+            },
+    )
