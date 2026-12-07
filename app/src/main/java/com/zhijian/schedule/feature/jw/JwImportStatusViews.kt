@@ -467,7 +467,7 @@ internal fun CredentialSaveBubble(
                     color = colors.text,
                     modifier = Modifier.weight(1f),
                 )
-                TapIconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
+                TapIconButton(onClick = onDismiss, boxDp = 28f) {
                     Icon(
                         imageVector = Icons.Filled.Close,
                         contentDescription = "不记住本次登录",

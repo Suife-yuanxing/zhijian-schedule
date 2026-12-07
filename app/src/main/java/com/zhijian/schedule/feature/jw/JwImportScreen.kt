@@ -230,7 +230,7 @@ fun JwImportScreen(
                         color = colors.accent,
                         modifier = Modifier.weight(1f),
                     )
-                    TapIconButton(onClick = viewModel::dismissCertNotice, modifier = Modifier.size(28.dp)) {
+                    TapIconButton(onClick = viewModel::dismissCertNotice, boxDp = 28f) {
                         Icon(
                             imageVector = Icons.Filled.Close,
                             contentDescription = "关闭证书提示",
@@ -611,7 +611,7 @@ private fun UrlBar(
                 enter = fadeIn(tween(Motion.DUR_FAST)),
                 exit = fadeOut(tween(Motion.DUR_FAST)),
             ) {
-                TapIconButton(onClick = { onUrlChange("") }, modifier = Modifier.size(34.dp)) {
+                TapIconButton(onClick = { onUrlChange("") }, boxDp = 34f) {
                     Icon(
                         imageVector = Icons.Filled.Close,
                         contentDescription = "清空地址",
@@ -691,7 +691,7 @@ private fun JwImportFooter(
                     color = colors.accent,
                     modifier = Modifier.weight(1f),
                 )
-                TapIconButton(onClick = notices.onDismissNotice, modifier = Modifier.size(28.dp)) {
+                TapIconButton(onClick = notices.onDismissNotice, boxDp = 28f) {
                     Icon(
                         imageVector = Icons.Filled.Close,
                         contentDescription = "关闭提示",
