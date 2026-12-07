@@ -12,6 +12,27 @@
 
 ## [Unreleased]
 
+### Added
+
+- feat(theme): **UI 人格从「六套配色预设」换成「两套性格 + 强调色」**（入口：我的 → 外观）。下线 `paper` / `dynamic` / `minimal` / `amoled` / `candy` / `chrome` 六套预设，只留 **MANGA**（Inked comic panels）与 **CLASSIC**（Clean Material 3）；旧 id 由 `ThemePresets.byId` 一律落到 CLASSIC，升级用户不会因为设置里还留着退役 id 而崩溃或掉回默认纸色。颜色与画法拆成两层：颜色（`core/theme`）是用户随手能换的，画法（`core/ui/skin`）是这套风格的身份——混在一个数据结构里，换色就会顺带改掉性格。
+- feat(theme): `Personality` 携带一份纯数值 `SkinSpec`（描边粗细 / 硬投影偏移 / 是否叠网点 / 三种圆角 / 标题字族），皮肤层按它分派绘制。MANGA 是粗墨线 + 实心偏移色块（印刷错版，**不是**模糊阴影）+ 网点 + 近直角；CLASSIC 是 hairline + 大圆角 + 零投影，层级靠 `surface` / `surfaceVariant` 的色阶。
+- feat(theme): 强调色独立成 `AccentOption`（亮 / 暗两档，两档都要求 `onLight` / `onDark` 达 WCAG AA），MANGA 5 色、CLASSIC 6 色，色板跟着当前人格走；下标越界落到该人格的默认色，不做跨人格迁移。切换强调色刻意绕过圆形扩散（换色只是同一套皮肤里的色板切换，直接换色比「定格取帧再铺开」干净）。
+- feat(ui): 皮肤层 `core/ui/skin/`：`Modifier.skinCard(shape, color, tone)` 分三档材质 —— `SURFACE` 普通卡、`RAISED` 焦点卡（墨线更粗、投影更远）、`INSET` 内嵌块（只描边、不投影）、`ACTION` 可点击动作面。硬投影用 `drawBehind` 画在卡片 bounds 之外，所以**必须排在 `clip` 之前**（调用点若先 clip 再 skinCard，投影会被裁掉）。网点浓度 0.07、间距 8dp、半径 0.7dp：只改「纸感」，不吃文字对比度。
+
+### Changed
+
+- refactor(ui): **全部卡片的画法收进皮肤层**。原先二十来个文件各写一遍 `background(colors.surface, RoundedCornerShape(...))`，金属主题靠 `metalCard` 逐处替换；现在页面只说「这里有一张卡」，怎么画由人格决定。`core/ui/metal/` 十一个文件与 `core/theme/MetalSpec.kt` 全部下线。
+- refactor(ui): **按钮也走皮肤层**。`TapButton` / `TapTextButton` / `TapOutlinedButton` 在 MANGA 下改用 `InkButton`（墨线 + 硬投影的印刷色块），`TapIconButton` 在 MANGA 下是墨线小方格但**不投影**——图标按钮比文字按钮小一个量级，套上投影会让顶栏的返回箭头和删除按钮变成两个同等重量的方块，主次就平了。同时把十一处绕过封装、直接调 M3 `Button` / `TextButton` / `OutlinedButton` 的调用点收回封装（课程详情的编辑 / 删除、编辑页的保存、更新弹窗的主次按钮、设置页导出备份、导入预览确认、导入完成返回、扫码分享、今日页考试卡、我的页入口卡等），否则 MANGA 下它们仍是 M3 圆角胶囊，和满页墨线格对不上。
+- refactor(profile): 分组列表行的图标底座从「固定灰 `textMuted` + `surfaceVariant`」改为跟随强调色（`accent` @ 0.13），与同页的入口大卡 / 绩点块统一——换强调色时整页入口一起变，不再出现「上面两张卡跟着变、下面五行停在灰色」。
+- fix(ui): 课程详情里教室 / 教师那两枚小圆**刻意不走皮肤层**：它们是信息不是动作，套上皮肤层后在 MANGA 下会变成白底粗墨线圈、比正文还抢眼。「按钮风格要强」说的是按钮，信息行不在其中。
+
+### Fixed
+
+- fix(theme): MANGA 的 `border` 从近黑墨色改成真正的发丝线色。`border` 在皮肤层里承担「发丝线」职责（分隔线、网格线、进度条轨道），与墨线是两件事；两者混同后浮岛进度条的**轨道**（14.76:1）比已走段（4.90:1）还醒目，读起来方向是反的。
+- fix(theme): MANGA 的课块彩度系数 3.0 → 1.3。明度 0.930 处 sRGB 的彩度余量极小，降彩度重试会把色相相近的**已存库颜色**全夹到同一个色域边界上（实测 `#7D5260` 与 `#984061` 的卡面 ΔE 只剩 0.0020），课表上两门课渲染成同一块粉。修复后全部色板最差 ΔE ≥ 0.0096，且护栏测试改用**退役预设遗留的课程色**验这条——只拿内置色板自证会放过它。
+- fix(theme): 两套内置色板各换掉一对撞色的色（MANGA 橙 → 洋红、CLASSIC 灰紫 → 橄榄绿 / 玫红 → 青）：原值卡面 ΔE 分别只有 0.0082 与 0.0089，低于 0.009 的可分辨门槛。
+- fix(theme): MANGA 青蓝强调色 `#0E8FA8` → `#0C7F96`。`AccentOption` 的 kdoc 要求两档都达 AA 4.5:1，原值配白字只有 3.81:1；色相不变压深后 4.68:1，浮岛与勾选标记护栏复核仍全过。
+
 ## [1.0.20] - 2026-12-06
 
 *提交区间：v1.0.19..v1.0.20（5 个提交）— 根 tab 切换改为景深推入，切换逻辑收拢为单一来源*

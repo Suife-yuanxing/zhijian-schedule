@@ -29,6 +29,7 @@ import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import com.zhijian.schedule.MainActivity
+import com.zhijian.schedule.core.theme.colorsFor
 
 class TodayWidget : GlanceAppWidget() {
     override suspend fun provideGlance(
@@ -42,8 +43,7 @@ class TodayWidget : GlanceAppWidget() {
 
 @Composable private fun TodayContent(data: WidgetTodayData) {
     val dark = isSystemDark(LocalContext.current)
-    val palette = presetOf(data.themeId)
-    val colors = if (dark) palette.dark else palette.light
+    val colors = presetOf(data.themeId).colorsFor(data.accentIndex, dark)
     val bg = ColorProvider(colors.bg)
     val text = ColorProvider(colors.text)
     val muted = ColorProvider(colors.textMuted)

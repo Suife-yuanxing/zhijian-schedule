@@ -9,7 +9,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -47,14 +46,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.zhijian.schedule.core.theme.CourseColors
-import com.zhijian.schedule.core.theme.LocalCoursePreset
 import com.zhijian.schedule.core.ui.Motion
 import com.zhijian.schedule.core.ui.OverlayMotion
 import com.zhijian.schedule.core.ui.TypeScale
-import com.zhijian.schedule.core.ui.metal.CardTone
-import com.zhijian.schedule.core.ui.metal.metalCard
 import com.zhijian.schedule.core.ui.overlayShadow
 import com.zhijian.schedule.core.ui.rememberAnimationsDisabled
+import com.zhijian.schedule.core.ui.skin.CardTone
+import com.zhijian.schedule.core.ui.skin.skinCard
 import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.sin
@@ -318,10 +316,9 @@ private fun IslandHintBody(
             // （网页自己也有白底卡片），有一层软影才读作"我们盖上去的"。
             // 配方与同屏的 WAF 横幅、保存气泡共用（OverlayMotion），三块浮层同一层高度。
             .overlayShadow(shape)
-            .clip(shape)
             // RAISED：与「记住这次登录？」气泡同一档——两者都是浮在网页之上、等着被看一眼的卡
-            .metalCard(shape = shape, color = colors.surface, tone = CardTone.RAISED)
-            .pillEdge(shape, colors)
+            .skinCard(shape = shape, color = colors.surface, tone = CardTone.RAISED)
+            .clip(shape)
             // 播报给读屏：这是异步发生、随后自动消失的状态，不主动念出来就完全错过了
             .semantics { liveRegion = LiveRegionMode.Polite }
             .padding(top = PillTopPad, bottom = PillBottomPad),
@@ -351,34 +348,6 @@ private fun IslandHintBody(
         IslandHintCountdown(barColor = accent, trackColor = track, progress = { fill.value })
     }
 }
-
-/**
- * 胶囊的 hairline 边：与底部导航浮岛**同一条边缘契约**（`FloatingIslandBar` 里的
- * `clip + background + border`）。
- *
- * ## 为什么投影不够，还要一条边
- * 投影只在"底下比它亮"时成立。这颗胶囊压的是**别人的网页**——深色网页、
- * 或者用户在系统里开了强制深色时，黑投影落在黑底上等于没有，胶囊就成了一张
- * 平贴在页面上的剪影。墨夜纯黑主题那一档最极端：胶囊面 #0A0A0B、页面纯黑，
- * 没有任何东西说明它的边界在哪。
- *
- * 一条 hairline 不依赖底色明暗，任何情况下都定义得出轮廓——这正是底部浮岛
- * 当初加描边的同一条理由，两处取同一个答案，形状语言才是一套。
- *
- * ## 为什么金属档不画
- * 金属面的边界由着色器的倒角与球冠明暗建模出来，再压一圈线会读成"贴了个框"。
- * 判据与 `metalCard` 一致：金属档自己已经建过边缘。
- */
-@Composable
-private fun Modifier.pillEdge(
-    shape: RoundedCornerShape,
-    colors: CourseColors,
-): Modifier =
-    if (LocalCoursePreset.current.metal != null) {
-        this
-    } else {
-        border(width = 1.dp, color = colors.border, shape = shape)
-    }
 
 /**
  * 语气图标：一枚**挖空**的圆徽，字形用胶囊自己的面色画出来。

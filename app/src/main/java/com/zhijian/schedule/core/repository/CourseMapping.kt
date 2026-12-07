@@ -14,9 +14,14 @@ import kotlin.math.abs
  * 全部为无状态纯函数，便于单测；不持有数据库或协程上下文。
  */
 
-/** 草稿未指定颜色时的稳定取色：按课名哈希取 [ThemePresets.paper] 色板。 */
+/**
+ * 草稿未指定颜色时的稳定取色：按课名哈希取 [ThemePresets.classic] 色板。
+ *
+ * 色板只在「新建课程且导入源没给颜色」时用一次，结果会写进数据库；
+ * 换皮肤不改这里的色板——否则同一门课在两套皮肤下会取到不同的默认色。
+ */
 internal fun defaultCourseColor(name: String): Int {
-    val palette = ThemePresets.paper.coursePalette
+    val palette = ThemePresets.classic.coursePalette
     return palette[abs(name.hashCode()) % palette.size].toArgb()
 }
 

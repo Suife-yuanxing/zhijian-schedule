@@ -3,6 +3,8 @@ package com.zhijian.schedule.feature.schedule
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -11,15 +13,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -28,7 +27,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -39,26 +41,24 @@ import androidx.compose.ui.unit.dp
 import com.zhijian.schedule.core.theme.CourseColors
 import com.zhijian.schedule.core.theme.LocalCourseColors
 import com.zhijian.schedule.core.theme.LocalCoursePreset
+import com.zhijian.schedule.core.theme.LocalPersonality
 import com.zhijian.schedule.core.theme.MotionProfile
+import com.zhijian.schedule.core.theme.Personality
 import com.zhijian.schedule.core.ui.FabMorph
 import com.zhijian.schedule.core.ui.Motion
 import com.zhijian.schedule.core.ui.SeedBadge
 import com.zhijian.schedule.core.ui.SeedShape
 import com.zhijian.schedule.core.ui.buttonFeedback
-import com.zhijian.schedule.core.ui.metal.LocalMetalClock
-import com.zhijian.schedule.core.ui.metal.MetalTouchState
-import com.zhijian.schedule.core.ui.metal.metalPointer
-import com.zhijian.schedule.core.ui.metal.metalSurface
-import com.zhijian.schedule.core.ui.metal.rememberMetalTouchState
 import com.zhijian.schedule.core.ui.rememberAnimationsDisabled
+import com.zhijian.schedule.core.ui.skin.rememberInkColor
+import com.zhijian.schedule.core.ui.skin.rememberShadowColor
 import com.zhijian.schedule.navigation.IslandContentPadding
 import kotlinx.coroutines.launch
 
-/** 方块边长：常规主题 48dp、金属键帽 56dp（两者的角半径不同，见 [FabMetrics]） */
+/** 方块边长：48dp（M3 FAB 的标准尺寸） */
 private const val FAB_SIZE_DP = 48
-private const val FAB_SIZE_METAL_DP = 56
 
-/** 常规主题 FAB 的角半径：M3 FloatingActionButton 的默认 shape 是 16dp 圆角方块 */
+/** FAB 的角半径：M3 FloatingActionButton 的默认 shape 是 16dp 圆角方块 */
 private const val FAB_CORNER_DP = 16f
 
 /**
@@ -73,15 +73,11 @@ private class FabMetrics(
     val cornerPx: Float,
 ) {
     companion object {
-        fun of(
-            metal: Boolean,
-            density: Float,
-        ): FabMetrics {
-            val size = (if (metal) FAB_SIZE_METAL_DP else FAB_SIZE_DP) * density
-            // 金属键帽是 RoundedCornerShape(percent = 50) = 正圆；常规是 16dp 圆角方块
-            val corner = if (metal) size / 2f else FAB_CORNER_DP * density
-            return FabMetrics(sizePx = size, cornerPx = corner)
-        }
+        fun of(density: Float): FabMetrics =
+            FabMetrics(
+                sizePx = FAB_SIZE_DP * density,
+                cornerPx = FAB_CORNER_DP * density,
+            )
     }
 }
 
@@ -112,12 +108,9 @@ internal fun ScheduleFab(
     resetTick: Int = 0,
 ) {
     val colors = LocalCourseColors.current
-    val metal = LocalCoursePreset.current.metal
-    val metalClock = LocalMetalClock.current
-    val metalTouch = rememberMetalTouchState()
     val fabSource = remember { MutableInteractionSource() }
     val density = LocalDensity.current.density
-    val metrics = remember(metal, density) { FabMetrics.of(metal = metal != null, density = density) }
+    val metrics = remember(density) { FabMetrics.of(density = density) }
     // 方块在 Compose 根坐标系里的位置：编辑页从这个轮廓里长出来
     var fabBounds by remember { mutableStateOf(Rect.Zero) }
 
@@ -146,8 +139,7 @@ internal fun ScheduleFab(
         SeedBadge(
             fill = colors.accent,
             tint = colors.onAccent,
-            // 金属键帽的球冠高光：非金属主题不画，方块就是一块纯色
-            highlight = if (metal != null) Color.White.copy(alpha = 0.18f) else null,
+            highlight = null,
         )
     val morphState =
         rememberFabMorphState(
@@ -169,19 +161,12 @@ internal fun ScheduleFab(
     val skin =
         FabSkin(
             colors = colors,
-            touch = metalTouch,
-            clock = metalClock,
             source = fabSource,
-            metal = metal != null,
             metrics = metrics,
         )
     val motion = FabMotion(scale = fabScale, progress = morphState.progress, morphed = morphState.morphed)
     Box(Modifier.fillMaxSize()) {
-        if (metal != null) {
-            FabSurface(skin, motion, onClick = launch, onBounds = { fabBounds = it })
-        } else {
-            FabPlain(skin, motion, onClick = launch, onBounds = { fabBounds = it })
-        }
+        FabPlain(skin, motion, onClick = launch, onBounds = { fabBounds = it })
     }
 }
 
@@ -198,17 +183,14 @@ private class FabMorphState(
 )
 
 /**
- * 按钮外观所需的一切（主题色、材质、交互源、实测几何）。
+ * 按钮外观所需的一切（主题色、交互源、实测几何）。
  *
- * 打成一个包是为了让 [FabSurface] / [FabPlain] 的参数表停在一行读得完的长度：
+ * 打成一个包是为了让 [FabPlain] 的参数表停在一行读得完的长度：
  * 底下那几个值彼此没有逻辑关系，只是恰好都要用。
  */
 private class FabSkin(
     val colors: CourseColors,
-    val touch: MetalTouchState,
-    val clock: State<Float>?,
     val source: MutableInteractionSource,
-    val metal: Boolean,
     val metrics: FabMetrics,
 )
 
@@ -274,57 +256,7 @@ private fun rememberFabMorphState(
     return FabMorphState(morph, morphed, launch)
 }
 
-/**
- * 金属主题的加号：一枚悬在页面上的水银键帽——球冠高光 + 按压凹陷 + 拉丝。
- *
- * 拆成独立 composable 而不是与普通主题挤在同一个 if/else 里：两条分支的修饰符链
- * 完全不同（金属要走 cell 材质管线），挤在一起时父函数会长到 135 行。
- */
-@Composable
-private fun BoxScope.FabSurface(
-    skin: FabSkin,
-    motion: FabMotion,
-    onClick: () -> Unit,
-    onBounds: (Rect) -> Unit,
-) {
-    Box(
-        Modifier
-            .align(Alignment.BottomEnd)
-            // 手势条高度先补上，再加浮岛让位：按钮浮在手势条正上方、岛之上
-            .navigationBarsPadding()
-            .padding(end = 20.dp, bottom = IslandContentPadding)
-            .size(FAB_SIZE_METAL_DP.dp)
-            .onGloballyPositioned { onBounds(it.boundsInRoot()) }
-            .graphicsLayer {
-                val s = motion.scale.value
-                scaleX = s
-                scaleY = s
-                alpha = s.coerceIn(0f, 1f)
-            }.shadow(
-                elevation = 12.dp,
-                shape = CircleShape,
-                ambientColor = Color.Black.copy(alpha = 0.30f),
-                spotColor = Color.Black.copy(alpha = 0.50f),
-            ).metalSurface(
-                shape = RoundedCornerShape(percent = 50),
-                touch = skin.touch,
-                clock = skin.clock,
-                chromeOverride = 0.95f,
-                faceOverride = skin.colors.accent,
-            ).metalPointer(skin.touch)
-            .buttonFeedback(skin.source, pressedScale = 0.92f)
-            .clickable(
-                interactionSource = skin.source,
-                indication = null,
-                onClick = onClick,
-            ),
-        contentAlignment = Alignment.Center,
-    ) {
-        FabGlyph(motion = motion, tint = skin.colors.onAccent)
-    }
-}
-
-/** 常规主题的加号：Material FAB，48dp 圆角方块 */
+/** 加号：Material FAB，48dp 圆角方块；MANGA 下换成皮肤层的墨线方块 + 硬投影 */
 @Composable
 private fun BoxScope.FabPlain(
     skin: FabSkin,
@@ -332,9 +264,13 @@ private fun BoxScope.FabPlain(
     onClick: () -> Unit,
     onBounds: (Rect) -> Unit,
 ) {
-    FloatingActionButton(
-        onClick = onClick,
-        interactionSource = skin.source,
+    val manga = LocalPersonality.current == Personality.MANGA
+    val ink = rememberInkColor()
+    val shadow = rememberShadowColor()
+    // 形状跟着皮肤走：MANGA 是近直角方块，CLASSIC 是 M3 的 16dp 圆角方块
+    val cornerDp = if (manga) Personality.MANGA.skin.cardRadiusDp.dp else FAB_CORNER_DP.dp
+    val shape = RoundedCornerShape(cornerDp)
+    Box(
         modifier =
             Modifier
                 .align(Alignment.BottomEnd)
@@ -342,17 +278,39 @@ private fun BoxScope.FabPlain(
                 .padding(end = 20.dp, bottom = IslandContentPadding)
                 .size(FAB_SIZE_DP.dp)
                 .onGloballyPositioned { onBounds(it.boundsInRoot()) }
-                .buttonFeedback(skin.source, pressedScale = 0.9f)
                 .graphicsLayer {
                     val s = motion.scale.value
                     scaleX = s
                     scaleY = s
                     alpha = s.coerceIn(0f, 1f)
-                },
-        containerColor = skin.colors.accent,
-        contentColor = skin.colors.onAccent,
+                }.then(
+                    if (manga) {
+                        Modifier.drawBehind {
+                            val offset =
+                                Personality.MANGA.skin.hardShadowDp.dp
+                                    .toPx()
+                            drawRoundRect(
+                                color = shadow,
+                                topLeft = Offset(offset, offset),
+                                size = size,
+                                cornerRadius = CornerRadius(cornerDp.toPx()),
+                            )
+                        }
+                    } else {
+                        Modifier
+                    },
+                ).clip(shape)
+                .background(skin.colors.accent, shape)
+                .then(if (manga) Modifier.border(Personality.MANGA.skin.strokeDp.dp, ink, shape) else Modifier)
+                .buttonFeedback(skin.source, pressedScale = 0.9f)
+                .clickable(
+                    interactionSource = skin.source,
+                    indication = null,
+                    onClick = onClick,
+                ),
+        contentAlignment = Alignment.Center,
     ) {
-        FabGlyph(motion = motion)
+        FabGlyph(motion = motion, tint = skin.colors.onAccent)
     }
 }
 

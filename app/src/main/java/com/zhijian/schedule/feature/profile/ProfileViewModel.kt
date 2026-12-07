@@ -109,6 +109,10 @@ class ProfileViewModel
             viewModelScope.launch { settingsStore.setTheme(id) }
         }
 
+        fun setAccentIndex(index: Int) {
+            viewModelScope.launch { settingsStore.setAccentIndex(index) }
+        }
+
         fun setGridStyle(id: String) {
             viewModelScope.launch { settingsStore.setGridStyle(id) }
         }

@@ -1,5 +1,5 @@
 package com.zhijian.schedule.feature.schedule
-import androidx.compose.foundation.background
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,6 +29,7 @@ import com.zhijian.schedule.core.theme.LocalCourseColors
 import com.zhijian.schedule.core.ui.SeedShape
 import com.zhijian.schedule.core.ui.TapButton
 import com.zhijian.schedule.core.ui.TapTextButton
+import com.zhijian.schedule.core.ui.skin.skinCard
 import kotlin.math.min
 
 /**
@@ -52,7 +53,7 @@ internal fun EmptyScheduleCard(
             Modifier
                 .padding(32.dp)
                 .fillMaxWidth()
-                .background(colors.surface, RoundedCornerShape(16.dp))
+                .skinCard(RoundedCornerShape(16.dp), colors.surface)
                 .padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,

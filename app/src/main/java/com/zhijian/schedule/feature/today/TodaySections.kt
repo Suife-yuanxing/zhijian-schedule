@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.sp
 import com.zhijian.schedule.core.data.db.HolidayEntity
 import com.zhijian.schedule.core.theme.LocalCourseColors
 import com.zhijian.schedule.core.ui.HolidayColors
+import com.zhijian.schedule.core.ui.skin.skinCard
 
 @Composable
 internal fun HolidayNoticeCard(holiday: HolidayEntity) {
@@ -54,7 +55,7 @@ internal fun EmptyToday(ui: TodayUiState) {
     Column(
         Modifier
             .fillMaxWidth()
-            .background(colors.surface, RoundedCornerShape(16.dp))
+            .skinCard(RoundedCornerShape(16.dp), colors.surface)
             .padding(28.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {

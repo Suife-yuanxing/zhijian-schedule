@@ -39,14 +39,16 @@ data class WidgetTodayData(
     val dayName: String,
     val week: Int?,
     val courses: List<WidgetCourse>,
-    val themeId: String = ThemeIds.PAPER,
+    val themeId: String = ThemeIds.CLASSIC,
+    val accentIndex: Int = 0,
     val showWeekend: Boolean = false,
 )
 
 data class WidgetNextData(
     val course: WidgetCourse?,
     val countdownText: String,
-    val themeId: String = ThemeIds.PAPER,
+    val themeId: String = ThemeIds.CLASSIC,
+    val accentIndex: Int = 0,
 )
 
 @EntryPoint
@@ -109,6 +111,7 @@ suspend fun loadTodayData(context: Context): WidgetTodayData {
         week = week,
         courses = items,
         themeId = settings.themeId,
+        accentIndex = settings.accentIndex,
         showWeekend = settings.showWeekend,
     )
 }
@@ -130,6 +133,7 @@ suspend fun loadNextData(context: Context): WidgetNextData {
         course = next ?: today.courses.firstOrNull { it.isCurrent },
         countdownText = countdown,
         themeId = today.themeId,
+        accentIndex = today.accentIndex,
     )
 }
 

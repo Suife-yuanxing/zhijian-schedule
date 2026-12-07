@@ -60,6 +60,7 @@ import com.zhijian.schedule.core.ui.TapTextButton
 import com.zhijian.schedule.core.ui.buttonFeedback
 import com.zhijian.schedule.core.ui.cascadeIn
 import com.zhijian.schedule.core.ui.selectedPop
+import com.zhijian.schedule.core.ui.skin.skinCard
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -247,7 +248,7 @@ private fun SummaryCard(
     Column(
         Modifier
             .fillMaxWidth()
-            .background(colors.surface, RoundedCornerShape(14.dp))
+            .skinCard(RoundedCornerShape(14.dp), colors.surface)
             .padding(16.dp),
     ) {
         Row {
@@ -298,7 +299,7 @@ private fun TermTrendCard(summaries: List<GradeTrend.TermSummary>) {
     Column(
         Modifier
             .fillMaxWidth()
-            .background(colors.surface, RoundedCornerShape(14.dp))
+            .skinCard(RoundedCornerShape(14.dp), colors.surface)
             .padding(16.dp),
     ) {
         Text("学期绩点趋势", color = colors.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
@@ -418,7 +419,7 @@ private fun GradeRow(
         Modifier
             .cascadeIn(entranceDelayMs, startScale = 0.92f, riseDp = 8f)
             .fillMaxWidth()
-            .background(colors.surface, RoundedCornerShape(12.dp))
+            .skinCard(RoundedCornerShape(12.dp), colors.surface)
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

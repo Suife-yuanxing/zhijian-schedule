@@ -3,8 +3,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.zhijian.schedule.core.theme.LocalCoursePreset
 import com.zhijian.schedule.core.theme.LocalIsDark
+import com.zhijian.schedule.core.theme.LocalPersonality
+import com.zhijian.schedule.core.theme.Personality
 
 /** 主题相关的强度：玻璃主题反光更亮、抬得更高；浅色纸面需要更高的白才能看见。 */
 data class CardTiltStyle(
@@ -48,18 +49,19 @@ data class CardTiltStyle(
 
 @Composable
 fun rememberCardTiltStyle(): CardTiltStyle {
-    // 金属主题：卡面是抛光金属板，反光更强、抬得更高、倾角更狠（金属比纸更"硬"）
-    val metal = LocalCoursePreset.current.metal != null
+    // MANGA 的卡面是印在纸上的分镜格：纸不会被指腹压出透视，也不反光，
+    // 所以整组倾动/流光参数归零，只保留按压缩放——「墨不会跳」（见 MotionProfile.Still）。
+    val still = LocalPersonality.current == Personality.MANGA
     val dark = LocalIsDark.current
-    return remember(metal, dark) {
-        if (metal) {
+    return remember(still, dark) {
+        if (still) {
             return@remember CardTiltStyle(
-                maxTiltDegrees = 16f,
-                glareAlpha = if (dark) 0.58f else 0.76f,
-                liftScale = 0.038f,
-                liftElevation = 34.dp,
-                glareShade = if (dark) 0.14f else 0.22f,
-                perspectiveScale = 1.38f,
+                maxTiltDegrees = 0f,
+                glareAlpha = 0f,
+                liftScale = 0.02f,
+                liftElevation = 0.dp,
+                glareShade = 0f,
+                perspectiveScale = 1.45f,
             )
         }
         CardTiltStyle(

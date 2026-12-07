@@ -36,11 +36,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zhijian.schedule.core.theme.LocalCourseColors
-import com.zhijian.schedule.core.theme.LocalCoursePreset
 import com.zhijian.schedule.core.ui.Motion
 import com.zhijian.schedule.core.ui.buttonFeedback
-import com.zhijian.schedule.core.ui.metal.CardTone
-import com.zhijian.schedule.core.ui.metal.metalCard
+import com.zhijian.schedule.core.ui.skin.CardTone
+import com.zhijian.schedule.core.ui.skin.skinCard
 
 /*
  * 「我的」页的入口卡控件：大卡（双列主入口）、分组列表卡与行、行间分隔线。
@@ -70,7 +69,13 @@ internal fun HeroEntryCard(
     Column(
         modifier
             .buttonFeedback(pressSource, pressedScale = 0.97f)
-            .clip(RoundedCornerShape(18.dp))
+            // 皮肤层在 clip 之前画硬投影（投影要落在卡片外），所以先 skinCard 再 clip。
+            // ACTION：入口大卡是「可以按的东西」，MANGA 下恒定带墨线 + 硬投影。
+            .skinCard(
+                shape = RoundedCornerShape(18.dp),
+                color = colors.surface,
+                tone = CardTone.ACTION,
+            ).clip(RoundedCornerShape(18.dp))
             .background(colors.accent.copy(alpha = ACCENT_SURFACE_ALPHA))
             .clickable(
                 interactionSource = pressSource,
@@ -84,7 +89,13 @@ internal fun HeroEntryCard(
                 .graphicsLayer {
                     scaleX = tileScale
                     scaleY = tileScale
-                }.clip(RoundedCornerShape(12.dp))
+                }.skinCard(
+                    shape = RoundedCornerShape(12.dp),
+                    color = colors.surface,
+                    // INSET 而不是 ACTION：底座嵌在大卡里面，大卡本身已经投影，
+                    // 底座再投一层就成了双层错版，图标反而被自己的影子吃掉
+                    tone = CardTone.INSET,
+                ).clip(RoundedCornerShape(12.dp))
                 .background(colors.accent.copy(alpha = ACCENT_TILE_ALPHA)),
             contentAlignment = Alignment.Center,
         ) {
@@ -120,23 +131,9 @@ internal fun GroupedEntryCard(content: @Composable ColumnScope.() -> Unit) {
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(shape)
-            // 金属主题：分组列表是一块哑光金属板，行间 hairline 正好读作板上的分割线
-            .metalCard(shape = shape, color = colors.surface, tone = CardTone.SURFACE)
-            .border(
-                1.dp,
-                colors.border.copy(
-                    alpha =
-                        if (LocalCoursePreset.current.metal !=
-                            null
-                        ) {
-                            0.45f
-                        } else {
-                            1f
-                        },
-                ),
-                shape,
-            ),
+            // 皮肤层在 clip 之前画硬投影（见 skinCard 的 kdoc），所以这里不 clip
+            .skinCard(shape = shape, color = colors.surface, tone = CardTone.SURFACE)
+            .clip(shape),
         content = content,
     )
 }
@@ -192,14 +189,21 @@ internal fun GroupedEntryRow(
                 .graphicsLayer {
                     scaleX = tileScale
                     scaleY = tileScale
-                }.clip(RoundedCornerShape(11.dp))
-                .metalCard(RoundedCornerShape(11.dp), colors.surfaceVariant, CardTone.INSET),
+                }.skinCard(
+                    shape = RoundedCornerShape(11.dp),
+                    color = colors.surface,
+                    // INSET：底座嵌在行里，行本身不投影，底座也不该投影
+                    tone = CardTone.INSET,
+                ).clip(RoundedCornerShape(11.dp))
+                // 与入口大卡 / 绩点块同一套画法：强调色浅底 + 强调色图标，
+                // 分组列表行不再停在固定灰上，换强调色时整页入口一起变色
+                .background(colors.accent.copy(alpha = ACCENT_TILE_ALPHA)),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 painter = painter,
                 contentDescription = null,
-                tint = colors.textMuted,
+                tint = colors.accent,
                 modifier = Modifier.size(19.dp),
             )
         }

@@ -1,4 +1,5 @@
 package com.zhijian.schedule.feature.schedule
+
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -36,6 +37,8 @@ import com.zhijian.schedule.core.data.db.SectionTimeEntity
 import com.zhijian.schedule.core.theme.LocalCourseColors
 import com.zhijian.schedule.core.ui.Motion
 import com.zhijian.schedule.core.ui.pressScale
+import com.zhijian.schedule.core.ui.skin.CardTone
+import com.zhijian.schedule.core.ui.skin.skinCard
 import com.zhijian.schedule.core.util.TimeUtils
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -145,7 +148,7 @@ internal fun DayCourseRow(
             .fillMaxWidth()
             .padding(vertical = 5.dp)
             .alpha(if (past) 0.55f else 1f)
-            .background(colors.surfaceVariant, RoundedCornerShape(12.dp))
+            .skinCard(RoundedCornerShape(12.dp), colors.surfaceVariant, CardTone.INSET)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

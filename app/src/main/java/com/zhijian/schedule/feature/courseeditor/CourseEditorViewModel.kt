@@ -109,7 +109,7 @@ class CourseEditorViewModel
                         // 新建课程不预选星期与周次：让用户主动选择，保存前两者都必须有值
                         weeks = emptySet(),
                         color =
-                            ThemePresets.paper.coursePalette
+                            ThemePresets.classic.coursePalette
                                 .first()
                                 .toArgb(),
                         currentWeek = currentWeek,

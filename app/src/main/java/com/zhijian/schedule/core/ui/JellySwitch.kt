@@ -25,6 +25,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.zhijian.schedule.core.theme.LocalCourseColors
+import com.zhijian.schedule.core.theme.LocalPersonality
+import com.zhijian.schedule.core.theme.Personality
+import com.zhijian.schedule.core.ui.skin.rememberInkColor
 import kotlin.math.abs
 
 /** 轨道尺寸：取 M3 Switch 的 52×32。 */
@@ -109,6 +112,8 @@ fun JellySwitch(
     enabled: Boolean = true,
 ) {
     val colors = LocalCourseColors.current
+    val manga = LocalPersonality.current == Personality.MANGA
+    val ink = rememberInkColor()
     val motionAllowed = rememberMotionAllowed()
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val interaction = remember { MutableInteractionSource() }
@@ -181,10 +186,16 @@ fun JellySwitch(
                 val track = size
                 val trackRadius = CornerRadius(track.height / 2f)
                 drawRoundRect(color = trackColor, cornerRadius = trackRadius)
-                if (borderAlpha > 0.01f) {
-                    val stroke = 1.dp.toPx()
+                // MANGA：轨道恒定一圈墨线（关是墨线圈、开是强调色底 + 墨线圈），
+                // 墨线不跟着选中态淡出——否则「开」的那一档会读作没有边界
+                val stroke = (if (manga) Personality.MANGA.skin.strokeDp.dp else 1.dp).toPx()
+                val strokeAlpha = if (manga) 1f else borderAlpha
+                if (strokeAlpha > 0.01f) {
                     drawRoundRect(
-                        color = borderColor.copy(alpha = borderColor.alpha * borderAlpha),
+                        color =
+                            (if (manga) ink else borderColor).copy(
+                                alpha = (if (manga) ink.alpha else borderColor.alpha) * strokeAlpha,
+                            ),
                         topLeft = Offset(stroke / 2f, stroke / 2f),
                         size = Size(track.width - stroke, track.height - stroke),
                         cornerRadius = CornerRadius(track.height / 2f - stroke / 2f),

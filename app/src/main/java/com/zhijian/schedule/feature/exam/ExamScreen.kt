@@ -29,7 +29,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -55,8 +54,9 @@ import com.zhijian.schedule.core.ui.StaggerIn
 import com.zhijian.schedule.core.ui.TapIconButton
 import com.zhijian.schedule.core.ui.TapTextButton
 import com.zhijian.schedule.core.ui.cascadeIn
-import com.zhijian.schedule.core.ui.metal.MetalFields
 import com.zhijian.schedule.core.ui.pressScale
+import com.zhijian.schedule.core.ui.skin.SkinFields
+import com.zhijian.schedule.core.ui.skin.skinCard
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
@@ -302,8 +302,9 @@ private fun ExamRow(
             .cascadeIn(entranceDelayMs, startScale = 0.92f, riseDp = 8f)
             .fillMaxWidth()
             .padding(bottom = 8.dp)
+            // 皮肤层在 clip 之前画硬投影（投影要落在卡片外），所以这里先 skinCard 再 clip
+            .skinCard(RoundedCornerShape(12.dp), colors.surface)
             .clip(RoundedCornerShape(12.dp))
-            .background(colors.surface)
             // 已结束的行不可交互，按压反馈一并关掉
             .pressScale(source, pressedScale = 0.98f, enabled = !past)
             .combinedClickable(
@@ -385,7 +386,7 @@ private fun ExamEditorDialog(
         text = {
             Column {
                 OutlinedTextField(
-                    colors = MetalFields.textFieldColors() ?: OutlinedTextFieldDefaults.colors(),
+                    colors = SkinFields.textFieldColors(),
                     value = name,
                     onValueChange = { if (it.length <= 30) name = it },
                     label = { Text("课程名称") },
@@ -394,7 +395,7 @@ private fun ExamEditorDialog(
                 )
                 Row(Modifier.padding(top = 8.dp)) {
                     OutlinedTextField(
-                        colors = MetalFields.textFieldColors() ?: OutlinedTextFieldDefaults.colors(),
+                        colors = SkinFields.textFieldColors(),
                         value = date,
                         onValueChange = { date = it },
                         label = { Text("日期 2026-11-02") },
@@ -404,7 +405,7 @@ private fun ExamEditorDialog(
                     )
                     Spacer(Modifier.width(8.dp))
                     OutlinedTextField(
-                        colors = MetalFields.textFieldColors() ?: OutlinedTextFieldDefaults.colors(),
+                        colors = SkinFields.textFieldColors(),
                         value = time,
                         onValueChange = { time = it },
                         label = { Text("时间 14:00") },
@@ -414,7 +415,7 @@ private fun ExamEditorDialog(
                     )
                 }
                 OutlinedTextField(
-                    colors = MetalFields.textFieldColors() ?: OutlinedTextFieldDefaults.colors(),
+                    colors = SkinFields.textFieldColors(),
                     value = room,
                     onValueChange = { if (it.length <= 30) room = it },
                     label = { Text("考场") },
@@ -422,7 +423,7 @@ private fun ExamEditorDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
-                    colors = MetalFields.textFieldColors() ?: OutlinedTextFieldDefaults.colors(),
+                    colors = SkinFields.textFieldColors(),
                     value = seat,
                     onValueChange = { if (it.length <= 10) seat = it },
                     label = { Text("座位号") },
@@ -431,7 +432,7 @@ private fun ExamEditorDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
-                    colors = MetalFields.textFieldColors() ?: OutlinedTextFieldDefaults.colors(),
+                    colors = SkinFields.textFieldColors(),
                     value = note,
                     onValueChange = { if (it.length <= 50) note = it },
                     label = { Text("备注（如：闭卷）") },

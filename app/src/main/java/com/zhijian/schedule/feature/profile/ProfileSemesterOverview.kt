@@ -37,19 +37,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zhijian.schedule.core.data.db.TimetableEntity
 import com.zhijian.schedule.core.theme.LocalCourseColors
-import com.zhijian.schedule.core.theme.LocalCoursePreset
 import com.zhijian.schedule.core.theme.LocalIsDark
 import com.zhijian.schedule.core.ui.CardDepthLadder
 import com.zhijian.schedule.core.ui.cardTextDepth
 import com.zhijian.schedule.core.ui.cardTilt
 import com.zhijian.schedule.core.ui.cardTiltGlare
 import com.zhijian.schedule.core.ui.inkVolume
-import com.zhijian.schedule.core.ui.metal.CardTone
-import com.zhijian.schedule.core.ui.metal.metalCard
 import com.zhijian.schedule.core.ui.pressScale
 import com.zhijian.schedule.core.ui.rememberCardTiltState
 import com.zhijian.schedule.core.ui.rememberFocusCardTiltStyle
 import com.zhijian.schedule.core.ui.rememberMotionAllowed
+import com.zhijian.schedule.core.ui.skin.CardTone
+import com.zhijian.schedule.core.ui.skin.skinCard
 import com.zhijian.schedule.core.ui.toBrush
 import java.util.Locale
 
@@ -95,7 +94,6 @@ internal fun SemesterOverviewCard(
         }
     val stats = "${timetable.startDate} 开学 · $courseCount 门课程"
     val dark = LocalIsDark.current
-    val metal = LocalCoursePreset.current.metal
     // 字形明暗面：上缘受光、下缘背光。替代旧版的文字投影——一样表达"离卡面多高"，
     // 但画在笔画之内，不会糊出第二份轮廓（见 CardDepth 的 kdoc）
     val heroInk = CardDepthLadder.Hero.inkVolume(colors.accent, dark).toBrush()
@@ -108,25 +106,16 @@ internal fun SemesterOverviewCard(
     val chipDepth = Modifier.cardTextDepth(state = tilt, style = tiltStyle, depth = CardDepthLadder.Chip)
     val heroDepth = Modifier.cardTextDepth(state = tilt, style = tiltStyle, depth = CardDepthLadder.Hero)
     val unitDepth = Modifier.cardTextDepth(state = tilt, style = tiltStyle, depth = CardDepthLadder.Unit)
-    // 焦点卡：更松的圆角 + 极轻的暖色渐变，和下方分组列表拉开层级
-    val heroBrush =
-        Brush.linearGradient(
-            colors = listOf(colors.surface, lerp(colors.surface, colors.accent, ACCENT_SURFACE_ALPHA)),
-        )
     // 焦点卡跟着指腹做透视倾动：卡片够大，倾角比课块更收敛，反光落在卡面而非文字上
     val cardModifier =
         Modifier
             .fillMaxWidth()
             .cardTilt(state = tilt, shape = shape, style = tiltStyle, enabled = motionAllowed)
+            // 皮肤层在 clip 之前画硬投影（投影要落在卡片外），所以这里不 clip：
+            // MANGA 的投影是实心偏移色块，被 clip 裁掉就只剩一张平涂卡
+            .skinCard(shape = shape, color = colors.surface, tone = CardTone.RAISED)
             .clip(shape)
-            // 金属主题：整页最该反光的焦点卡（RAISED）；其余主题走原来的 heroBrush 渐变，一字不变
-            .let { base ->
-                if (metal != null) {
-                    base.metalCard(shape = shape, color = colors.surface, tone = CardTone.RAISED)
-                } else {
-                    base.background(heroBrush)
-                }
-            }.cardTiltGlare(
+            .cardTiltGlare(
                 state = tilt,
                 shape = shape,
                 style = tiltStyle,

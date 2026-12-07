@@ -1,6 +1,5 @@
 package com.zhijian.schedule.feature.jw
 
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,7 +11,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -34,9 +32,9 @@ import com.zhijian.schedule.core.model.ImportChangeKind
 import com.zhijian.schedule.core.model.ImportPreview
 import com.zhijian.schedule.core.theme.LocalCourseColors
 import com.zhijian.schedule.core.ui.AnimatedGradientCheckMark
+import com.zhijian.schedule.core.ui.TapButton
 import com.zhijian.schedule.core.ui.TapTextButton
 import com.zhijian.schedule.core.ui.accentGradient
-import com.zhijian.schedule.core.ui.buttonFeedback
 
 /*
  * 导入流程的最后两步：**预览**（变更清单 + 应用/取消）与**结果**（导入完成提示）。
@@ -115,15 +113,8 @@ internal fun JwPreviewSheet(
                 TapTextButton(onClick = onDismiss, modifier = Modifier.weight(1f)) {
                     Text("取消")
                 }
-                val applySource = remember { MutableInteractionSource() }
-                Button(
-                    onClick = onApply,
-                    interactionSource = applySource,
-                    modifier =
-                        Modifier
-                            .weight(1f)
-                            .buttonFeedback(applySource, pressedScale = 0.97f),
-                ) {
+                // 走 TapButton 家族：MANGA 下才有墨线 + 硬投影
+                TapButton(onClick = onApply, modifier = Modifier.weight(1f)) {
                     Text("应用变更")
                 }
             }

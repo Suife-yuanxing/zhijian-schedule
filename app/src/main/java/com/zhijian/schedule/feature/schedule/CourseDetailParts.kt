@@ -83,6 +83,10 @@ internal fun InfoRow(
         Box(
             Modifier
                 .size(32.dp)
+                // 刻意不走皮肤层：教室 / 教师是**信息**不是动作，图标底座要安静。
+                // 上一版给它套了 skinCard，MANGA 下变成白底粗墨线圈，比正文还抢眼——
+                // 「按钮风格不够强烈」说的是按钮，信息行不在其中。
+                // 课程身份色 + 自身淡边就是它该有的分量。
                 .clip(CircleShape)
                 .background(tone.container)
                 .border(1.dp, tone.line.copy(alpha = 0.6f), CircleShape),

@@ -25,6 +25,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zhijian.schedule.core.data.db.ExamEntity
 import com.zhijian.schedule.core.theme.LocalCourseColors
+import com.zhijian.schedule.core.ui.skin.CardTone
+import com.zhijian.schedule.core.ui.skin.skinCard
 import com.zhijian.schedule.feature.exam.ExamCountdown
 import java.time.LocalDateTime
 
@@ -41,6 +43,9 @@ internal fun ExamCountdownCard(
     Row(
         Modifier
             .fillMaxWidth()
+            // 皮肤层在 clip 之前画硬投影（投影要落在卡片外），所以先 skinCard 再 clip。
+            // ACTION：整张卡可以按，MANGA 下恒定带墨线 + 硬投影。
+            .skinCard(shape = RoundedCornerShape(16.dp), color = colors.surface, tone = CardTone.ACTION)
             .clip(RoundedCornerShape(16.dp))
             .background(colors.accent.copy(alpha = 0.08f))
             .clickable(onClick = onClick)
@@ -50,6 +55,7 @@ internal fun ExamCountdownCard(
         Box(
             Modifier
                 .size(38.dp)
+                .skinCard(shape = RoundedCornerShape(12.dp), color = colors.surface, tone = CardTone.INSET)
                 .clip(RoundedCornerShape(12.dp))
                 .background(colors.accent.copy(alpha = 0.13f)),
             contentAlignment = Alignment.Center,

@@ -1,6 +1,5 @@
 package com.zhijian.schedule.feature.schedule
 
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -96,8 +95,6 @@ fun CourseDetailSheet(
             courseTone(Color(course.color), isDark, preset.toneBias)
         }
     val detailRows = remember(course.room, course.teacher, course.note) { detailRowsOf(course) }
-    val editSource = remember { MutableInteractionSource() }
-    val deleteSource = remember { MutableInteractionSource() }
     // 换屏闸门：删除仍走「内容先收再执行」；编辑改走整体融合退场（见 onEdit 包装处）
     val gate = rememberSheetExitGate()
     val scope = rememberCoroutineScope()
@@ -148,8 +145,6 @@ fun CourseDetailSheet(
                 SheetActionRow(
                     arrival = arrival,
                     hasDetails = detailRows.isNotEmpty(),
-                    editSource = editSource,
-                    deleteSource = deleteSource,
                     // 编辑 = 整体融合退场：onEdit 先行（导航 + 圆形扩散从课块长出），
                     // 面板**整个**（壳 + 内容 + 遮罩）随即走 M3 原生 hide 滑下，与圆形生长并行；
                     // hide 播完才回调 onDismiss 让宿主摘组合。旧壳瞬间消失的断点由此编进同一条

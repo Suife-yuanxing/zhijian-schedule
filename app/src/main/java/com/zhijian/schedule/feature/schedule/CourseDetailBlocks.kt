@@ -2,12 +2,12 @@ package com.zhijian.schedule.feature.schedule
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,13 +19,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,8 +38,11 @@ import com.zhijian.schedule.core.theme.LocalCourseColors
 import com.zhijian.schedule.core.ui.EnterSpec
 import com.zhijian.schedule.core.ui.SheetArrival
 import com.zhijian.schedule.core.ui.SheetChoreography
-import com.zhijian.schedule.core.ui.pressScale
+import com.zhijian.schedule.core.ui.TapButton
+import com.zhijian.schedule.core.ui.TapOutlinedButton
 import com.zhijian.schedule.core.ui.sheetArrive
+import com.zhijian.schedule.core.ui.skin.CardTone
+import com.zhijian.schedule.core.ui.skin.skinCard
 import com.zhijian.schedule.core.util.TimeUtils
 import com.zhijian.schedule.core.util.WeekMask
 
@@ -148,8 +148,10 @@ internal fun SheetInfoCard(
         Modifier
             .fillMaxWidth()
             .sheetArrive(arrival, SheetChoreography.DETAILS, EnterSpec.Card)
+            // 皮肤层在 clip 之前画硬投影（投影要落在卡片外），所以这里先 skinCard 再 clip。
+            // INSET：这块是面板里的内嵌信息区，不该再套一层错版投影。
+            .skinCard(RoundedCornerShape(16.dp), colors.surfaceVariant, CardTone.INSET)
             .clip(RoundedCornerShape(16.dp))
-            .background(colors.surfaceVariant)
             .padding(horizontal = 16.dp, vertical = 4.dp),
     ) {
         rows.forEachIndexed { index, row ->
@@ -177,7 +179,7 @@ internal fun SheetInfoCard(
 }
 
 /**
- * 按钮行：编辑（实心强调色）+ 删除（文字按钮，红色）。
+ * 按钮行：编辑（实心强调色）+ 删除（描边次按钮，红色）。
  *
  * 排在最后一拍（[SheetChoreography.ACTIONS]）。没有信息卡时提前跟上——
  * 否则面板会先停住、按钮才冒出来，读作「卡了一下」。
@@ -186,12 +188,9 @@ internal fun SheetInfoCard(
 internal fun SheetActionRow(
     arrival: SheetArrival,
     hasDetails: Boolean,
-    editSource: MutableInteractionSource,
-    deleteSource: MutableInteractionSource,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    val colors = LocalCourseColors.current
     Row(
         Modifier.sheetArrive(
             arrival,
@@ -199,25 +198,23 @@ internal fun SheetActionRow(
             EnterSpec.Action,
         ),
     ) {
-        Button(
+        // 走 TapButton 家族而不是裸 Button：MANGA 下才会拿到墨线 + 硬投影，
+        // 裸 M3 Button 在漫画皮肤里是一颗圆角胶囊，和满页的墨线格对不上。
+        TapButton(
             onClick = onEdit,
-            interactionSource = editSource,
-            modifier = Modifier.weight(1f).pressScale(editSource, pressedScale = 0.96f),
-            colors =
-                ButtonDefaults.buttonColors(
-                    containerColor = colors.accent,
-                    contentColor = colors.onAccent,
-                ),
+            modifier = Modifier.weight(1f),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         ) {
             Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
             Text("编辑", fontWeight = FontWeight.SemiBold)
         }
         Spacer(Modifier.width(12.dp))
-        TextButton(
+        // 删除是破坏性操作：次按钮形态 + 危险红，两者都要在 MANGA 下保留
+        TapOutlinedButton(
             onClick = onDelete,
-            interactionSource = deleteSource,
-            modifier = Modifier.weight(1f).pressScale(deleteSource, pressedScale = 0.96f),
+            modifier = Modifier.weight(1f),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         ) {
             Icon(
                 Icons.Filled.Delete,

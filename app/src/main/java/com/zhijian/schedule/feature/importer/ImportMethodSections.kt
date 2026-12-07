@@ -1,7 +1,6 @@
 package com.zhijian.schedule.feature.importer
 
 import androidx.compose.foundation.LocalIndication
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -36,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zhijian.schedule.core.theme.LocalCourseColors
 import com.zhijian.schedule.core.ui.buttonFeedback
+import com.zhijian.schedule.core.ui.skin.skinCard
 
 @Composable
 internal fun MethodList(
@@ -110,7 +110,7 @@ internal fun MethodCard(
             .fillMaxWidth()
             .buttonFeedback(pressSource, pressedScale = 0.97f)
             .clip(RoundedCornerShape(14.dp))
-            .background(colors.surface, RoundedCornerShape(14.dp))
+            .skinCard(RoundedCornerShape(14.dp), colors.surface)
             .clickable(
                 interactionSource = pressSource,
                 indication = LocalIndication.current,

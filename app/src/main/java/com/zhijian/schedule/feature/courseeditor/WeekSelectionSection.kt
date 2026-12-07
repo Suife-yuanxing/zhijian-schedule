@@ -1,7 +1,6 @@
 package com.zhijian.schedule.feature.courseeditor
 
 import androidx.compose.foundation.LocalIndication
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -25,6 +24,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zhijian.schedule.core.theme.LocalCourseColors
 import com.zhijian.schedule.core.ui.pressScale
+import com.zhijian.schedule.core.ui.skin.CardTone
+import com.zhijian.schedule.core.ui.skin.skinCard
 import com.zhijian.schedule.core.ui.week.WeekCellGrid
 import com.zhijian.schedule.core.util.WeekMask
 import com.zhijian.schedule.core.util.WeekSelection
@@ -121,8 +122,9 @@ private fun RowScope.QuickChip(
             Modifier
                 .weight(1f)
                 .pressScale(source, pressedScale = 0.96f, enabled = enabled)
+                // 输入控件底：INSET 档只描边不投影（快捷动作是「指令」，不该有卡片的错版影子）
+                .skinCard(pill, colors.surfaceVariant, CardTone.INSET)
                 .clip(pill)
-                .background(colors.surfaceVariant)
                 .clickable(
                     interactionSource = source,
                     indication = LocalIndication.current,

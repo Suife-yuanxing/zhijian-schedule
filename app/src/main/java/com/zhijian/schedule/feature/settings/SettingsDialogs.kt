@@ -23,7 +23,6 @@ import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
@@ -46,8 +45,10 @@ import com.zhijian.schedule.core.data.db.SectionTimeEntity
 import com.zhijian.schedule.core.repository.TimetableMetaPlan
 import com.zhijian.schedule.core.theme.LocalCourseColors
 import com.zhijian.schedule.core.ui.TapTextButton
-import com.zhijian.schedule.core.ui.metal.MetalFields
 import com.zhijian.schedule.core.ui.pressScale
+import com.zhijian.schedule.core.ui.skin.CardTone
+import com.zhijian.schedule.core.ui.skin.SkinFields
+import com.zhijian.schedule.core.ui.skin.skinCard
 import com.zhijian.schedule.core.util.TimeUtils
 import java.time.Instant
 import java.time.LocalDate
@@ -77,7 +78,7 @@ internal fun TimetableEditDialog(
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 OutlinedTextField(
-                    colors = MetalFields.textFieldColors() ?: OutlinedTextFieldDefaults.colors(),
+                    colors = SkinFields.textFieldColors(),
                     value = name,
                     onValueChange = { name = it },
                     label = { Text("课表名称") },
@@ -85,7 +86,7 @@ internal fun TimetableEditDialog(
                 )
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
-                    colors = MetalFields.textFieldColors() ?: OutlinedTextFieldDefaults.colors(),
+                    colors = SkinFields.textFieldColors(),
                     value = semester,
                     onValueChange = { semester = it },
                     label = { Text("学期（如 2026 秋季）") },
@@ -140,7 +141,7 @@ internal fun SectionEditDialog(
         text = {
             Column {
                 OutlinedTextField(
-                    colors = MetalFields.textFieldColors() ?: OutlinedTextFieldDefaults.colors(),
+                    colors = SkinFields.textFieldColors(),
                     value = start,
                     onValueChange = { start = it },
                     label = { Text("开始（HH:mm）") },
@@ -148,7 +149,7 @@ internal fun SectionEditDialog(
                 )
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
-                    colors = MetalFields.textFieldColors() ?: OutlinedTextFieldDefaults.colors(),
+                    colors = SkinFields.textFieldColors(),
                     value = end,
                     onValueChange = { end = it },
                     label = { Text("结束（HH:mm）") },
@@ -178,9 +179,9 @@ private fun SemesterDateField(
         Modifier
             .fillMaxWidth()
             .pressScale(source, pressedScale = 0.98f)
+            // 输入控件底：INSET 档只描边不投影（弹窗里再套一层错版投影会读成两层卡）
+            .skinCard(RoundedCornerShape(14.dp), colors.surfaceVariant, CardTone.INSET)
             .clip(RoundedCornerShape(14.dp))
-            .background(colors.surfaceVariant)
-            .border(1.dp, colors.border, RoundedCornerShape(14.dp))
             .clickable(
                 interactionSource = source,
                 indication = LocalIndication.current,
@@ -282,9 +283,9 @@ private fun WeekStepper(
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(13.dp))
-            .background(colors.surfaceVariant)
-            .border(1.dp, colors.border, RoundedCornerShape(13.dp)),
+            // 输入控件底：INSET 档只描边不投影
+            .skinCard(RoundedCornerShape(13.dp), colors.surfaceVariant, CardTone.INSET)
+            .clip(RoundedCornerShape(13.dp)),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         StepButton(

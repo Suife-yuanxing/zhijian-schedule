@@ -8,7 +8,6 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -20,7 +19,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -45,8 +43,8 @@ import com.google.zxing.qrcode.QRCodeWriter
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import com.zhijian.schedule.core.theme.LocalCourseColors
 import com.zhijian.schedule.core.ui.RippleLoader
+import com.zhijian.schedule.core.ui.TapButton
 import com.zhijian.schedule.core.ui.TapTextButton
-import com.zhijian.schedule.core.ui.buttonFeedback
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -158,10 +156,10 @@ fun QrShareContent(
                 )
                 Spacer(Modifier.height(18.dp))
                 if (payload != null) {
-                    val shareSource = remember { MutableInteractionSource() }
-                    Button(
+                    // 走 TapButton 家族：MANGA 下才有墨线 + 硬投影
+                    TapButton(
                         onClick = {
-                            if (sharing) return@Button
+                            if (sharing) return@TapButton
                             sharing = true
                             scope.launch {
                                 val uri = withContext(Dispatchers.IO) { writeShareQrPng(context, payload) }
@@ -174,8 +172,6 @@ fun QrShareContent(
                             }
                         },
                         enabled = !sharing,
-                        interactionSource = shareSource,
-                        modifier = Modifier.buttonFeedback(shareSource, pressedScale = 0.97f),
                     ) {
                         Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))

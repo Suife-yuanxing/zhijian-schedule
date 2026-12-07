@@ -1,6 +1,10 @@
 package com.zhijian.schedule.core.ui.island
 
+import androidx.compose.ui.graphics.Color
+import com.zhijian.schedule.core.theme.Accents
+import com.zhijian.schedule.core.theme.CourseColors
 import com.zhijian.schedule.core.theme.ThemePresets
+import com.zhijian.schedule.core.theme.colorsFor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
@@ -12,10 +16,27 @@ import kotlin.math.abs
  *
  * 这三件事都只在真机上「看起来对不对」，本机单测守的是它们的**端点与下限**：
  * 波形起点／终点必须是 0，否则胶囊会在出现那一帧凭空一跳、或结束时硬切回原位；
- * 语气色与轨道色在每一套预设的浮岛面上都必须够亮，否则「没成」这件事根本看不见、
- * 或者进度条退化成一根自己变长的色块。这些毛病都不会抛异常，只会安静地做错事。
+ * 语气色与轨道色在每一套「皮肤 × 强调色 × 明暗」的浮岛面上都必须够亮，否则「没成」
+ * 这件事根本看不见、或者进度条退化成一根自己变长的色块。这些毛病都不会抛异常，
+ * 只会安静地做错事。
  */
 class IslandHintTest {
+    /**
+     * 全部上屏组合：每套皮肤 × 每个可选强调色 × 亮暗。
+     *
+     * 语气色以 `colors.accent` 为起点求解（[IslandTokens.doneOn]），强调色是用户可选的，
+     * 所以只测预设默认色会让「换个浅色点 → 对勾发灰」漏过去。
+     */
+    private val cases: List<Triple<String, CourseColors, Boolean>> =
+        ThemePresets.all.flatMap { preset ->
+            Accents.of(preset.personality).flatMapIndexed { index, option ->
+                listOf(false, true).map { isDark ->
+                    val label = preset.id + "/" + option.name + if (isDark) "/dark" else "/light"
+                    Triple(label, preset.colorsFor(index, isDark), isDark)
+                }
+            }
+        }
+
     @Test
     fun shakeStartsAndEndsAtZero() {
         assertEquals("p=0 必须没有位移，否则出现那一帧会凭空一跳", 0f, dampedShake(0f), 1e-6f)
@@ -62,56 +83,38 @@ class IslandHintTest {
     /**
      * 失败色必须在浮岛面上达到图形门槛。
      *
-     * 最容易出问题的组合是「墨夜」与「水银镜面」的暗档：浮岛面比正文底色更亮，
-     * 页面里那个 #E5484D 压上去只剩约 3.1:1，叉号与进度条会糊进背景。
-     * 失败提示最不能出的问题就是「看不清」。
-     *
      * 判据的底色取自 [IslandTokens.pillUnder]，与求解器用的是**同一个函数**——
      * 上一版这里写死 colors.surface，金属档上验的其实是错的底，
      * 于是「单测全绿、真机上对勾发灰」这种最坏的分歧得以存在。
      */
     @Test
-    fun dangerColorMeetsGraphicContrastOnEveryPreset() {
-        for (preset in ThemePresets.all) {
-            for (isDark in listOf(false, true)) {
-                val colors = if (isDark) preset.dark else preset.light
-                val solved = IslandTokens.dangerOn(colors, isDark, preset.metal)
-                val under = IslandTokens.pillUnder(colors, isDark, preset.metal)
-                val ratio = Contrast.ratio(solved, under)
-                val label = preset.id + if (isDark) "/dark" else "/light"
-                assertTrue(
-                    "$label 的危险色只有 $ratio:1，低于图形门槛 3.0",
-                    ratio >= IslandTokens.MIN_ICON_CONTRAST,
-                )
-            }
+    fun dangerColorMeetsGraphicContrastOnEverySkin() {
+        for ((label, colors, _) in cases) {
+            val solved = IslandTokens.dangerOn(colors)
+            val under = IslandTokens.pillUnder(colors)
+            val ratio = Contrast.ratio(solved, under)
+            assertTrue("$label 的危险色只有 $ratio:1，低于图形门槛 3.0", ratio >= IslandTokens.MIN_ICON_CONTRAST)
         }
     }
 
     /**
      * 成功色同样必须在浮岛面上达到图形门槛。
      *
-     * 上一版成功档直接借用 `colors.accent`——那是**页面**的语义色，保证的是
-     * 「压在页面底色上」够醒目。浮岛换了底（surface / 金属面）之后，
-     * 水银镜面亮档上蓝色强调色压金属面只有 2.89:1，对勾与进度条会发灰。
+     * 成功档以 `colors.accent` 为起点——那是**页面**的语义色，保证的是
+     * 「压在页面底色上」够醒目。浮岛换了底（surface）之后未必还够，
+     * 所以必须用同一个求解器推到图形门槛。
      *
-     * 这条与 [dangerColorMeetsGraphicContrastOnEveryPreset] 成对存在，钉的正是
+     * 这条与 [dangerColorMeetsGraphicContrastOnEverySkin] 成对存在，钉的正是
      * 「视觉统一」里最关键的一句：两档语气的**醒目程度**必须来自同一套求解，
      * 否则用户会以为更艳的那一档是更严重的错误。
      */
     @Test
-    fun doneColorMeetsGraphicContrastOnEveryPreset() {
-        for (preset in ThemePresets.all) {
-            for (isDark in listOf(false, true)) {
-                val colors = if (isDark) preset.dark else preset.light
-                val solved = IslandTokens.doneOn(colors, isDark, preset.metal)
-                val under = IslandTokens.pillUnder(colors, isDark, preset.metal)
-                val ratio = Contrast.ratio(solved, under)
-                val label = preset.id + if (isDark) "/dark" else "/light"
-                assertTrue(
-                    "$label 的成功色只有 $ratio:1，低于图形门槛 3.0",
-                    ratio >= IslandTokens.MIN_ICON_CONTRAST,
-                )
-            }
+    fun doneColorMeetsGraphicContrastOnEverySkin() {
+        for ((label, colors, _) in cases) {
+            val solved = IslandTokens.doneOn(colors)
+            val under = IslandTokens.pillUnder(colors)
+            val ratio = Contrast.ratio(solved, under)
+            assertTrue("$label 的成功色只有 $ratio:1，低于图形门槛 3.0", ratio >= IslandTokens.MIN_ICON_CONTRAST)
         }
     }
 
@@ -120,22 +123,17 @@ class IslandHintTest {
      *
      * 轨道说的是「这条进度条总共有多少」。它看不见时，正在走的色条就变成
      * 一根无缘无故变长的东西——「还剩多少」这个唯一的语义整个丢掉。
-     * 改造前 12 组预设实测只有 1.22~1.55:1（border 本来是给描边用的）。
      */
     @Test
     fun trackIsVisibleAgainstPillSurface() {
-        for (preset in ThemePresets.all) {
-            for (isDark in listOf(false, true)) {
-                val colors = if (isDark) preset.dark else preset.light
-                val track = IslandTokens.trackOn(colors, isDark, preset.metal)
-                val under = IslandTokens.pillUnder(colors, isDark, preset.metal)
-                val ratio = Contrast.ratio(track, under)
-                val label = preset.id + if (isDark) "/dark" else "/light"
-                assertTrue(
-                    "$label 的轨道只有 $ratio:1，低于 $IslandTokens.MIN_TRACK_CONTRAST",
-                    ratio >= IslandTokens.MIN_TRACK_CONTRAST,
-                )
-            }
+        for ((label, colors, _) in cases) {
+            val track = IslandTokens.trackOn(colors)
+            val under = IslandTokens.pillUnder(colors)
+            val ratio = Contrast.ratio(track, under)
+            assertTrue(
+                "$label 的轨道只有 $ratio:1，低于 ${IslandTokens.MIN_TRACK_CONTRAST}",
+                ratio >= IslandTokens.MIN_TRACK_CONTRAST,
+            )
         }
     }
 
@@ -145,29 +143,27 @@ class IslandHintTest {
      * 两段若反过来，进度条会读成「一开始就是满的、正在变空」——方向读反了，
      * 「还有多久」就变成了「已经过了多久」，而这条提示的全部意义是前者。
      *
-     * 这也是两档语气「统一」的另一面：语气色要压得住轨道，不能与轨道糊成一段。
+     * 这条在 MANGA 上真的红过：MANGA 的 `border` 曾经填成近黑墨色，
+     * 轨道 14.76:1 比已走段 4.90:1 还醒目。现在 `border` 只承担发丝线职责
+     * （见 `ThemePresets.manga` 的字段注释），实测全部组合方向正确。
      */
     @Test
-    fun progressFillOutweighsTrackOnEveryPreset() {
-        for (preset in ThemePresets.all) {
-            for (isDark in listOf(false, true)) {
-                val colors = if (isDark) preset.dark else preset.light
-                val under = IslandTokens.pillUnder(colors, isDark, preset.metal)
-                val track = Contrast.ratio(IslandTokens.trackOn(colors, isDark, preset.metal), under)
-                val done = Contrast.ratio(IslandTokens.doneOn(colors, isDark, preset.metal), under)
-                val failed = Contrast.ratio(IslandTokens.dangerOn(colors, isDark, preset.metal), under)
-                val label = preset.id + if (isDark) "/dark" else "/light"
-                assertTrue("$label 的成功段 $done 不比轨道 $track 醒目", done > track)
-                assertTrue("$label 的失败段 $failed 不比轨道 $track 醒目", failed > track)
-            }
+    fun progressFillOutweighsTrackOnEverySkin() {
+        for ((label, colors, _) in cases) {
+            val under = IslandTokens.pillUnder(colors)
+            val track = Contrast.ratio(IslandTokens.trackOn(colors), under)
+            val done = Contrast.ratio(IslandTokens.doneOn(colors), under)
+            val failed = Contrast.ratio(IslandTokens.dangerOn(colors), under)
+            assertTrue("$label 的成功段 $done 不比轨道 $track 醒目", done > track)
+            assertTrue("$label 的失败段 $failed 不比轨道 $track 醒目", failed > track)
         }
     }
 
     /**
      * 两档语气**必须**拿到不同的图标。
      *
-     * 这条钉的是一件已经量过的事：「纸本暖白」的强调色是陶土橘 #D97757，
-     * 与失败用的正红 #E5484D 之间只有 1.25:1——颜色这一层在暖色主题上几乎不传递差别。
+     * 这条钉的是一件已经量过的事：某些暖色强调色与失败用的正红 #E5484D 之间
+     * 只有 1.25:1——颜色这一层在暖色主题上几乎不传递差别。
      * 所以真正把成功与失败分开的是图标（对勾 / 叉号）与文案，不是颜色
      * （WCAG 2.1 1.4.1 Use of Color）。
      *
@@ -205,18 +201,12 @@ class IslandHintTest {
      * 而这类偏差在单看一张截图时是看不出来的。
      */
     @Test
-    fun pendingToneSharesAccentWithDoneOnEveryPreset() {
-        for (preset in ThemePresets.all) {
-            for (isDark in listOf(false, true)) {
-                val colors = if (isDark) preset.dark else preset.light
-                val pending = IslandTokens.doneOn(colors, isDark, preset.metal)
-                val under = IslandTokens.pillUnder(colors, isDark, preset.metal)
-                val label = preset.id + if (isDark) "/dark" else "/light"
-                assertTrue(
-                    "$label 的待办档色只有 " + Contrast.ratio(pending, under) + ":1，低于图形门槛 3.0",
-                    Contrast.ratio(pending, under) >= IslandTokens.MIN_ICON_CONTRAST,
-                )
-            }
+    fun pendingToneSharesAccentWithDoneOnEverySkin() {
+        for ((label, colors, _) in cases) {
+            val pending = IslandTokens.doneOn(colors)
+            val under = IslandTokens.pillUnder(colors)
+            val ratio = Contrast.ratio(pending, under)
+            assertTrue("$label 的待办档色只有 $ratio:1，低于图形门槛 3.0", ratio >= IslandTokens.MIN_ICON_CONTRAST)
         }
     }
 
@@ -228,18 +218,73 @@ class IslandHintTest {
      */
     @Test
     fun dangerIsReadableAgainstPillSurface() {
+        for ((label, colors, _) in cases) {
+            val danger = IslandTokens.dangerOn(colors)
+            val under = IslandTokens.pillUnder(colors)
+            val ratio = Contrast.ratio(danger, under)
+            assertTrue("$label 的危险色压在胶囊面上只有 $ratio:1，图形门槛是 3.0", ratio >= IslandTokens.MIN_ICON_CONTRAST)
+        }
+    }
+
+    /**
+     * 轨道起点必须是**发丝线**而不是墨线。
+     *
+     * `border` 在两套皮肤里的职责不同：CLASSIC 的 border 就是描边色；
+     * MANGA 的描边由皮肤层的粗墨线承担（`Skin.inkColorFor`），`border` 只给分隔线、
+     * 网格线、进度条轨道用。它若被填成墨色，轨道会比已走段更醒目——
+     * 实测近黑墨色 14.76:1，把「还剩多少」读成「已经过了多久」。
+     *
+     * 这条从**配色表**上钉住职责分工，而不是等 `progressFillOutweighsTrack` 在某个
+     * 强调色下偶然变红：后者只会在数值越界时报错，说不清是哪里错了。
+     */
+    @Test
+    fun borderIsAHairlineRatherThanInkOnEverySkin() {
         for (preset in ThemePresets.all) {
             for (isDark in listOf(false, true)) {
                 val colors = if (isDark) preset.dark else preset.light
-                val danger = IslandTokens.dangerOn(colors, isDark, preset.metal)
-                val under = IslandTokens.pillUnder(colors, isDark, preset.metal)
                 val label = preset.id + if (isDark) "/dark" else "/light"
-                val ratio = Contrast.ratio(danger, under)
+                // 发丝线的定义：比正文淡得多——与 surface 的对比度必须低于正文的 1/2
+                val borderVsSurface = Contrast.ratio(colors.border, colors.surface)
+                val textVsSurface = Contrast.ratio(colors.text, colors.surface)
                 assertTrue(
-                    label + " 的危险色压在胶囊面上只有 " + ratio + ":1，图形门槛是 3.0",
-                    ratio >= IslandTokens.MIN_ICON_CONTRAST,
+                    "$label 的 border 对 surface 有 $borderVsSurface:1，比正文 $textVsSurface:1 的一半还高——" +
+                        "它读作墨线而不是发丝线，网格与进度条轨道会变成一片黑",
+                    borderVsSurface < textVsSurface / 2.0,
                 )
             }
         }
+    }
+
+    /**
+     * 失败色与成功色在每一个组合下都必须是**不同的颜色**。
+     *
+     * 两者都走 `visibleOn` 求解：若某一档在某套皮肤下恰好与底色差得够远而原样返回，
+     * 而另一档被推到同一个终点，两档就会撞成同一个色。
+     */
+    @Test
+    fun dangerAndDoneStayDistinctOnEverySkin() {
+        for ((label, colors, _) in cases) {
+            val danger = IslandTokens.dangerOn(colors)
+            val done = IslandTokens.doneOn(colors)
+            assertNotEquals("$label 的成功色与失败色撞成了同一个颜色", danger, done)
+        }
+    }
+
+    /** 轨道色与浮岛面必须真的不同，否则进度条没有参照物 */
+    @Test
+    fun trackIsNeverTheSameColorAsThePillSurface() {
+        for ((label, colors, _) in cases) {
+            assertNotEquals(
+                "$label 的轨道色与浮岛面同色，进度条没有参照物",
+                IslandTokens.trackOn(colors),
+                IslandTokens.pillUnder(colors),
+            )
+        }
+    }
+
+    /** 危险色的起点不能被改成一个已经够亮的颜色，否则求解器会原样返回、失去「按底色校准」的意义 */
+    @Test
+    fun dangerBaseIsTheSharedDestructiveRed() {
+        assertEquals(Color(0xFFE5484D), IslandTokens.DANGER_BASE)
     }
 }

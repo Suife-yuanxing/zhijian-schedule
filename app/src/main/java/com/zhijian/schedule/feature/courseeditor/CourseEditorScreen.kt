@@ -29,7 +29,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -37,10 +36,8 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -62,10 +59,13 @@ import com.zhijian.schedule.core.theme.LocalCourseColors
 import com.zhijian.schedule.core.theme.LocalCoursePreset
 import com.zhijian.schedule.core.ui.Motion
 import com.zhijian.schedule.core.ui.SecondaryTopBar
-import com.zhijian.schedule.core.ui.buttonFeedback
-import com.zhijian.schedule.core.ui.metal.MetalFields
+import com.zhijian.schedule.core.ui.TapButton
+import com.zhijian.schedule.core.ui.TapTextButton
 import com.zhijian.schedule.core.ui.pressScale
 import com.zhijian.schedule.core.ui.selectedPop
+import com.zhijian.schedule.core.ui.skin.CardTone
+import com.zhijian.schedule.core.ui.skin.SkinFields
+import com.zhijian.schedule.core.ui.skin.skinCard
 import com.zhijian.schedule.core.util.TimeUtils
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -97,16 +97,11 @@ fun CourseEditorScreen(
                 onBack = onDone,
             ) {
                 if (ui.isEdit) {
-                    val deleteSource = remember { MutableInteractionSource() }
-                    TextButton(
+                    // 顶栏删除：走 TapTextButton，MANGA 下才有墨线格；
+                    // 按压反馈与触觉由 TapTextButton 家族自己管
+                    TapTextButton(
                         onClick = { viewModel.delete() },
-                        interactionSource = deleteSource,
-                        modifier =
-                            Modifier.buttonFeedback(
-                                deleteSource,
-                                pressedScale = 0.92f,
-                                hapticType = HapticFeedbackType.LongPress,
-                            ),
+                        hapticType = HapticFeedbackType.LongPress,
                     ) {
                         Text(
                             text = "删除",
@@ -129,7 +124,7 @@ fun CourseEditorScreen(
         ) {
             Spacer(Modifier.height(12.dp))
             OutlinedTextField(
-                colors = MetalFields.textFieldColors() ?: OutlinedTextFieldDefaults.colors(),
+                colors = SkinFields.textFieldColors(),
                 value = ui.name,
                 onValueChange = { viewModel.setField(name = it) },
                 label = { Text("课程名称") },
@@ -139,7 +134,7 @@ fun CourseEditorScreen(
             Spacer(Modifier.height(12.dp))
             Row {
                 OutlinedTextField(
-                    colors = MetalFields.textFieldColors() ?: OutlinedTextFieldDefaults.colors(),
+                    colors = SkinFields.textFieldColors(),
                     value = ui.room,
                     onValueChange = { viewModel.setField(room = it) },
                     label = { Text("上课教室") },
@@ -148,7 +143,7 @@ fun CourseEditorScreen(
                 )
                 Spacer(Modifier.width(12.dp))
                 OutlinedTextField(
-                    colors = MetalFields.textFieldColors() ?: OutlinedTextFieldDefaults.colors(),
+                    colors = SkinFields.textFieldColors(),
                     value = ui.teacher,
                     onValueChange = { viewModel.setField(teacher = it) },
                     label = { Text("授课教师") },
@@ -272,7 +267,7 @@ fun CourseEditorScreen(
 
             Spacer(Modifier.height(20.dp))
             OutlinedTextField(
-                colors = MetalFields.textFieldColors() ?: OutlinedTextFieldDefaults.colors(),
+                colors = SkinFields.textFieldColors(),
                 value = ui.note,
                 onValueChange = { viewModel.setField(note = it) },
                 label = { Text("备注") },
@@ -280,36 +275,13 @@ fun CourseEditorScreen(
             )
 
             Spacer(Modifier.height(28.dp))
-            val saveContainer by animateColorAsState(
-                targetValue = if (ui.canSave) colors.accent else colors.textMuted.copy(alpha = 0.14f),
-                animationSpec = tween(durationMillis = Motion.DUR_FAST),
-                label = "saveContainer",
-            )
-            val saveContent by animateColorAsState(
-                targetValue = if (ui.canSave) colors.onAccent else colors.textMuted,
-                animationSpec = tween(durationMillis = Motion.DUR_FAST),
-                label = "saveContent",
-            )
-            val saveSource = remember { MutableInteractionSource() }
-            Button(
+            // 保存：走 TapButton 家族，MANGA 下才有墨线 + 硬投影。
+            // 禁用态由 TapButton 家族自己处理（灰底 + 灰字），这里不再另算一套颜色——
+            // 之前那对 animateColorAsState 只为了让裸 Button 的禁用态好看，交给皮肤层后就是多余的一层。
+            TapButton(
                 onClick = { viewModel.save() },
                 enabled = ui.canSave,
-                interactionSource = saveSource,
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .buttonFeedback(
-                            saveSource,
-                            pressedScale = 0.97f,
-                            enabled = ui.canSave,
-                        ),
-                colors =
-                    androidx.compose.material3.ButtonDefaults.buttonColors(
-                        containerColor = saveContainer,
-                        contentColor = saveContent,
-                        disabledContainerColor = saveContainer,
-                        disabledContentColor = saveContent,
-                    ),
+                modifier = Modifier.fillMaxWidth(),
             ) {
                 Text("保存", fontWeight = FontWeight.SemiBold)
             }
@@ -367,8 +339,9 @@ private fun SectionDropdown(
         Row(
             Modifier
                 .pressScale(source, pressedScale = 0.93f)
+                // 输入控件底：INSET 档只描边不投影
+                .skinCard(RoundedCornerShape(12.dp), colors.surfaceVariant, CardTone.INSET)
                 .clip(RoundedCornerShape(12.dp))
-                .background(colors.surfaceVariant)
                 .clickable(
                     interactionSource = source,
                     indication = LocalIndication.current,

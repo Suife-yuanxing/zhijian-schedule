@@ -20,7 +20,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableFloatState
-import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -31,24 +30,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.zhijian.schedule.core.theme.LocalCourseColors
-import com.zhijian.schedule.core.theme.LocalCoursePreset
+import com.zhijian.schedule.core.theme.LocalPersonality
+import com.zhijian.schedule.core.theme.Personality
 import com.zhijian.schedule.core.ui.Motion
 import com.zhijian.schedule.core.ui.island.IslandCollapseState
 import com.zhijian.schedule.core.ui.island.rememberIslandPalette
-import com.zhijian.schedule.core.ui.metal.MetalBackdropState
-import com.zhijian.schedule.core.ui.metal.metalMirrorSurface
-import com.zhijian.schedule.core.ui.metal.metalPointer
-import com.zhijian.schedule.core.ui.metal.metalSurface
-import com.zhijian.schedule.core.ui.metal.rememberMetalTouchState
 import com.zhijian.schedule.core.ui.rememberAnimationsDisabled
+import com.zhijian.schedule.core.ui.skin.CardTone
+import com.zhijian.schedule.core.ui.skin.skinCard
 
 internal data class TabItem(
     val route: String,
@@ -101,18 +95,12 @@ internal fun FloatingIslandBar(
     selectedIndex: Int,
     itemCount: Int,
     modifier: Modifier = Modifier,
-    metalClock: State<Float>? = null,
-    metalBackdrop: MetalBackdropState? = null,
     collapse: IslandCollapseState? = null,
     content: @Composable RowScope.() -> Unit,
 ) {
     val colors = LocalCourseColors.current
-    val metal = LocalCoursePreset.current.metal
     val island = rememberIslandPalette()
-    // 金属浮岛的实时交互态：整条胶囊就是一枚被指腹按住的抛光金属片
-    val metalTouch = rememberMetalTouchState()
-    // 胶囊本体的窗口位置：折射采样原点必须用它（外框含内边距，直接用会有数十像素错位）
-    var pillOriginInWindow by remember { mutableStateOf(Offset.Zero) }
+    val manga = LocalPersonality.current == Personality.MANGA
     // 收敛进度：不可收敛的场景（大屏导轨、未接入状态）恒为 0，所有插值退化为原尺寸。
     // 用 derivedStateOf 量化到 1/16：animated 是逐帧变动的 Animatable，直接在组合期读它，
     // 整条浮岛（含 3 个条目、每个条目的颜色/标签高度/图标弹跳动画）会跟着每帧重组一次。
@@ -140,37 +128,21 @@ internal fun FloatingIslandBar(
             Modifier
                 .fillMaxWidth()
                 .height(barHeight)
-                .onGloballyPositioned { pillOriginInWindow = it.boundsInWindow().topLeft }
-                // 投影调轻：黑影透进半透明玻璃会把水体压成灰雾；玻璃模式主体近清水，靠投影与边缘高光勾勒浮岛轮廓
-                .shadow(
-                    elevation = if (metal != null) 14.dp else 4.dp,
-                    shape = IslandShape,
-                    ambientColor = Color.Black.copy(alpha = if (metal != null) 0.30f else 0.08f),
-                    spotColor = Color.Black.copy(alpha = if (metal != null) metal.shadowAlpha else 0.20f),
-                ).then(
-                    when {
-                        metal != null && metalBackdrop != null ->
-                            Modifier
-                                .metalMirrorSurface(
-                                    shape = IslandShape,
-                                    touch = metalTouch,
-                                    clock = metalClock,
-                                    backdrop = metalBackdrop,
-                                    originInLayer = { pillOriginInWindow - metalBackdrop.contentOriginInWindow },
-                                ).metalPointer(metalTouch)
-                        metal != null ->
-                            Modifier
-                                .metalSurface(
-                                    shape = IslandShape,
-                                    touch = metalTouch,
-                                    clock = metalClock,
-                                    chromeOverride = 0.62f,
-                                ).metalPointer(metalTouch)
-                        else ->
-                            Modifier
-                                .clip(IslandShape)
-                                .background(colors.surface)
-                                .border(1.dp, colors.border, IslandShape)
+                .then(
+                    if (manga) {
+                        // MANGA：浮岛是一条被墨线框住的分镜格，硬投影在右下
+                        Modifier.skinCard(shape = IslandShape, color = colors.surface, tone = CardTone.RAISED)
+                    } else {
+                        // CLASSIC：浅投影 + hairline，靠层级而不是线
+                        Modifier
+                            .shadow(
+                                elevation = 4.dp,
+                                shape = IslandShape,
+                                ambientColor = Color.Black.copy(alpha = 0.08f),
+                                spotColor = Color.Black.copy(alpha = 0.20f),
+                            ).clip(IslandShape)
+                            .background(colors.surface)
+                            .border(1.dp, colors.border, IslandShape)
                     },
                 ),
         ) {
@@ -179,11 +151,7 @@ internal fun FloatingIslandBar(
                 travelFrom = travelFrom,
                 travelTo = travelTo,
                 itemWidth = itemWidth,
-                skin =
-                    when {
-                        metal != null -> IslandIndicatorSkin.Metal(tint = island.chip, clock = metalClock)
-                        else -> IslandIndicatorSkin.Paper(island)
-                    },
+                skin = IslandIndicatorSkin.Paper(island),
             )
             Row(
                 Modifier

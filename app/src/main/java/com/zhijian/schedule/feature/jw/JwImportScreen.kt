@@ -68,6 +68,8 @@ import com.zhijian.schedule.core.jw.script.ScriptOption
 import com.zhijian.schedule.core.theme.CourseColors
 import com.zhijian.schedule.core.theme.CourseTheme
 import com.zhijian.schedule.core.theme.LocalCourseColors
+import com.zhijian.schedule.core.theme.LocalPersonality
+import com.zhijian.schedule.core.theme.Personality
 import com.zhijian.schedule.core.theme.ThemePresets
 import com.zhijian.schedule.core.ui.JellySwitch
 import com.zhijian.schedule.core.ui.Motion
@@ -79,6 +81,7 @@ import com.zhijian.schedule.core.ui.buttonFeedback
 import com.zhijian.schedule.core.ui.debug.DebugTapTitle
 import com.zhijian.schedule.core.ui.island.IslandHint
 import com.zhijian.schedule.core.ui.island.IslandHintTone
+import com.zhijian.schedule.core.ui.skin.rememberInkColor
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -544,11 +547,16 @@ private fun UrlBar(
     val muted = jwMuted(colors, colors.surface)
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
+    // 失焦时描边走墨线（与 SkinFields 的输入框同一口径）：MANGA 下输入条读作「一格」而不是发丝线。
+    // 聚焦态仍是强调色——焦点状态靠颜色，这里不能换成皮肤层，否则反馈会丢。
+    val ink = rememberInkColor()
+    val manga = LocalPersonality.current == Personality.MANGA
     val stroke by animateColorAsState(
-        targetValue = if (focused) colors.accent else colors.border,
+        targetValue = if (focused) colors.accent else ink,
         animationSpec = tween(160),
         label = "urlStroke",
     )
+    val strokeWidth = if (manga) Personality.MANGA.skin.strokeDp.dp else 1.dp
     val shape = RoundedCornerShape(12.dp)
     Row(
         Modifier
@@ -562,7 +570,7 @@ private fun UrlBar(
                 .heightIn(min = 44.dp)
                 .clip(shape)
                 .background(colors.surface)
-                .border(1.dp, stroke, shape)
+                .border(strokeWidth, stroke, shape)
                 .padding(start = 12.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -809,7 +817,7 @@ private fun formatTime(millis: Long): String {
 @Preview(name = "导入壳·亮", widthDp = 393, heightDp = 420, showBackground = true)
 @Composable
 private fun JwImportChromePreview() {
-    CourseTheme(presetId = ThemePresets.paper.id, darkMode = 1) {
+    CourseTheme(presetId = ThemePresets.classic.id, darkMode = 1) {
         JwChromePreviewBody()
     }
 }
@@ -823,7 +831,7 @@ private fun JwImportChromePreview() {
 )
 @Composable
 private fun JwImportChromeDarkPreview() {
-    CourseTheme(presetId = ThemePresets.paper.id, darkMode = 2) {
+    CourseTheme(presetId = ThemePresets.classic.id, darkMode = 2) {
         JwChromePreviewBody()
     }
 }

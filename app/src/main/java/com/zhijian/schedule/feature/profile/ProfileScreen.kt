@@ -46,6 +46,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.zhijian.schedule.BuildConfig
 import com.zhijian.schedule.R
 import com.zhijian.schedule.core.theme.LocalCourseColors
+import com.zhijian.schedule.core.theme.ThemePresets
 import com.zhijian.schedule.core.ui.RevealState
 import com.zhijian.schedule.core.ui.StaggerIn
 import com.zhijian.schedule.core.ui.island.IslandCollapseState
@@ -284,10 +285,19 @@ fun ProfileScreen(
         // ---------- 偏好设置（见 ProfilePreferenceSections.kt） ----------
         Spacer(Modifier.height(28.dp))
         StaggerIn(index = 5, stepMs = 26, maxIndex = 6, durationMs = 340, skip = skipEntrance) {
-            ProfileThemeSection(
+            ProfilePersonalitySection(
                 selectedThemeId = ui.settings.themeId,
                 reveal = reveal,
                 onSelectTheme = viewModel::setTheme,
+            )
+        }
+        Spacer(Modifier.height(20.dp))
+        StaggerIn(index = 5, stepMs = 26, maxIndex = 6, durationMs = 340, skip = skipEntrance) {
+            ProfileAccentSection(
+                // 色板跟着 Personality 走：设置里可能还留着退役的旧 id，按解析后的性格取色板
+                personality = ThemePresets.byId(ui.settings.themeId).personality,
+                accentIndex = ui.settings.accentIndex,
+                onSelect = viewModel::setAccentIndex,
             )
         }
         Spacer(Modifier.height(20.dp))

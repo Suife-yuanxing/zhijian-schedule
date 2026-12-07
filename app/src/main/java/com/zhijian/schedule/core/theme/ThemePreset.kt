@@ -1,10 +1,12 @@
 package com.zhijian.schedule.core.theme
 
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 
 /**
  * 一套风格内的完整色彩 Token。
  */
+@Immutable
 data class CourseColors(
     val bg: Color,
     val surface: Color,
@@ -31,17 +33,15 @@ data class BlockStyle(
 )
 
 /**
- * 课程色的**主题级偏置**：同一门课在不同主题下应该有不同的「面色」。
+ * 课程色的**主题级偏置**：同一门课在不同皮肤下应该有不同的「面色」。
  *
- * 为什么需要它：`courseTone(source, isDark)` 只按源色相派生明度/彩度，与主题无关——
- * 于是三套主题的课块长得一模一样，主题切换只换得了页面底色，换不了课块性格。
- * 把明度与彩度做成主题参数之后，同一门课在「素墨」是淡到几乎融纸的墨，
- * 在「灯下」是灯照出的一小片暖，在「文具盒」是高彩度的便利贴。
+ * 为什么需要它：`courseTone(source, isDark)` 只按源色相派生明度/彩度，与皮肤无关——
+ * 于是不同皮肤的课块长得一模一样，切换皮肤只换得了页面底色，换不了课块性格。
+ * 把明度与彩度做成皮肤参数之后，同一门课在 MANGA 是平涂的印刷色块，
+ * 在 CLASSIC 是 M3 的淡色容器。
  *
  * 全部是**系数**而不是绝对值：色相与彩度关系仍由 [courseTone] 从课程源色推导，
  * 这里只整体平移明度、缩放彩度，不会把八门课压成同一个颜色。
- *
- * 默认值等于改版前的硬编码常量，所以不传 = 行为完全不变（纸本暖白/动态取色/液态玻璃零风险）。
  */
 data class CourseToneBias(
     /**
@@ -83,28 +83,29 @@ data class RadiusPreset(
 )
 
 /**
- * 设计 Token 体系：一套代码 + N 套风格（方案 5.2 ①）。
+ * 设计 Token 体系：一套代码 + 两套 Personality（方案：MANGA / CLASSIC）。
+ *
+ * 皮肤身份由 [Personality] 持有（画法），这里只持有「底色与课程色板」；
+ * 强调色不在预设里写死——它由用户选的 [AccentOption] 在 [CourseTheme] 里覆盖，
+ * 这样换色不需要新增预设，也不会牵动任何页面的配色。
  */
 data class ThemePreset(
     val id: String,
     val name: String,
+    val personality: Personality,
     val light: CourseColors,
     val dark: CourseColors,
     val coursePalette: List<Color>,
     val blockStyle: BlockStyle,
     val typography: TypePreset,
     val radius: RadiusPreset,
-    val isDynamic: Boolean = false,
-    /** 非空 = 启用金属材质渲染（仅 chrome 预设） */
-    val metal: MetalSpec? = null,
-    /** 课块「面色」的主题级偏置；默认等价于改版前行为 */
+    /** 课块「面色」的皮肤级偏置；默认等价于改版前行为 */
     val toneBias: CourseToneBias = CourseToneBias.Default,
     /**
      * 这套皮肤允许的动效强度。
      *
-     * 为什么动效要进主题预设：三套风格的性格差异**本身就是动效差异**。素墨的设计规范
-     * 里明写「不做缩放、弹性、旋转。墨不会跳」——那是它的身份，不是可选项；而液态玻璃
-     * 的一切（折射、倾动、果冻）都建立在运动上。把它们统一成一个全局常量，
+     * 为什么动效要进主题预设：两套性格差异**本身就是动效差异**。MANGA 的分镜是「啪」地
+     * 翻页而不是弹跳，CLASSIC 允许 M3 的回弹与形变。把它们统一成一个全局常量，
      * 等于让其中一套必须背叛自己。
      */
     val motion: MotionProfile = MotionProfile.Lively,
@@ -118,25 +119,40 @@ data class ThemePreset(
  * 否则同一个点击在不同皮肤下会跳到不同的地方。
  */
 enum class MotionProfile {
-    /** 常规：允许旋转、过冲、弹性 */
+    /** 常规：允许旋转、过冲、弹性（CLASSIC） */
     Lively,
 
     /**
-     * 克制：只保留位移与淡入淡出，不做旋转 / 缩放 / 回弹。
+     * 克制：只保留位移与淡入淡出，不做旋转 / 缩放 / 回弹（MANGA）。
      *
-     * 用于素墨——「墨不会跳」。这类皮肤下加号**不变形**，扩散照常播：
-     * 少一次形变只是少一次性格展示，跳页本身不受影响。
+     * 「墨不会跳」：分镜的翻页是整格切换，不是弹簧。少一次形变只是少一次性格展示，
+     * 跳页本身不受影响。
      */
     Still,
 }
 
+/** 主题 id：只剩两套 Personality 的 id；旧的 6 个常量已退役，读取时由 [ThemePresets.byId] 落到 CLASSIC。 */
 object ThemeIds {
-    const val PAPER = "paper"
-    const val DYNAMIC = "dynamic"
-    const val MINIMAL = "minimal"
-    const val AMOLED = "amoled"
-    const val CANDY = "candy"
-    const val CHROME = "chrome"
+    const val MANGA = "manga"
+    const val CLASSIC = "classic"
+}
+
+/**
+ * 这套预设在给定明暗与强调色下的最终配色。
+ *
+ * 主题壳（[CourseTheme]）与桌面小组件共用这一条路径：小组件拿不到 CompositionLocal，
+ * 以前是直接读 `preset.light/dark`，于是 App 里换了强调色、桌面小组件还停在预设的默认色。
+ */
+fun ThemePreset.colorsFor(
+    accentIndex: Int,
+    isDark: Boolean,
+): CourseColors {
+    val base = if (isDark) dark else light
+    val accent = Accents.resolve(personality, accentIndex)
+    return base.copy(
+        accent = if (isDark) accent.dark else accent.light,
+        onAccent = if (isDark) accent.onDark else accent.onLight,
+    )
 }
 
 /**

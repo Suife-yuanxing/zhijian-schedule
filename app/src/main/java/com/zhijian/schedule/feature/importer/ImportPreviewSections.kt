@@ -1,7 +1,6 @@
 package com.zhijian.schedule.feature.importer
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -15,12 +14,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.filled.List
-import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -32,8 +29,8 @@ import com.zhijian.schedule.core.model.ImportChangeKind
 import com.zhijian.schedule.core.theme.LocalCourseColors
 import com.zhijian.schedule.core.ui.JellySwitch
 import com.zhijian.schedule.core.ui.StaggerIn
+import com.zhijian.schedule.core.ui.TapButton
 import com.zhijian.schedule.core.ui.TapTextButton
-import com.zhijian.schedule.core.ui.buttonFeedback
 
 @Composable
 internal fun PreviewContent(
@@ -102,17 +99,15 @@ internal fun PreviewContent(
                 )
             }
         }
-        val confirmSource = remember { MutableInteractionSource() }
-        Button(
+        // 走 TapButton 家族：MANGA 下才有墨线 + 硬投影
+        TapButton(
             onClick = onConfirm,
-            interactionSource = confirmSource,
             modifier =
                 Modifier
                     .fillMaxWidth()
                     // 确认按钮浮在手势条正上方
                     .navigationBarsPadding()
-                    .padding(20.dp)
-                    .buttonFeedback(confirmSource, pressedScale = 0.97f),
+                    .padding(20.dp),
         ) { Text("确认导入") }
     }
 }

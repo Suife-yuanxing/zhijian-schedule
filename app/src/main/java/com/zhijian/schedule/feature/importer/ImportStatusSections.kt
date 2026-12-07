@@ -1,6 +1,5 @@
 package com.zhijian.schedule.feature.importer
 
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,7 +8,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,7 +29,6 @@ import com.zhijian.schedule.core.ui.AnimatedGradientCheckMark
 import com.zhijian.schedule.core.ui.RippleLoader
 import com.zhijian.schedule.core.ui.TapButton
 import com.zhijian.schedule.core.ui.accentGradient
-import com.zhijian.schedule.core.ui.buttonFeedback
 
 /** 导入成功的语义色：绿。与 [ImportChangeKind.ADDED] 的徽标同色，全项目只有这一个成功绿 */
 private val SUCCESS_GREEN = Color(0xFF2BB673)
@@ -99,12 +96,8 @@ internal fun DoneContent(
         Spacer(Modifier.height(4.dp))
         Text(summary, color = colors.textMuted, fontSize = 13.sp)
         Spacer(Modifier.height(24.dp))
-        val doneSource = remember { MutableInteractionSource() }
-        Button(
-            onClick = onDone,
-            interactionSource = doneSource,
-            modifier = Modifier.buttonFeedback(doneSource, pressedScale = 0.96f),
-        ) { Text("返回课表") }
+        // 走 TapButton 家族：MANGA 下才有墨线 + 硬投影
+        TapButton(onClick = onDone) { Text("返回课表") }
     }
 }
 

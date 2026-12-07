@@ -46,6 +46,7 @@ import com.zhijian.schedule.core.theme.courseTone
 import com.zhijian.schedule.core.ui.Motion
 import com.zhijian.schedule.core.ui.SeedShape
 import com.zhijian.schedule.core.ui.rememberTapHaptic
+import com.zhijian.schedule.core.ui.skin.skinCard
 import com.zhijian.schedule.core.util.TimeUtils
 import java.time.LocalDateTime
 import java.time.LocalTime
@@ -90,9 +91,12 @@ internal fun CourseRow(
     val pressSource = remember { MutableInteractionSource() }
     val pressed by pressSource.collectIsPressedAsState()
     val tapHaptic = rememberTapHaptic()
-    val shape = RoundedCornerShape(12.dp)
+    // 圆角跟皮肤走：MANGA 近直角、CLASSIC 是 12dp；扩散种子必须用同一个值，否则
+    // 「从这张卡长出来」的轮廓四角与卡片对不上
+    val cornerDp = preset.radius.cardDp.dp
+    val shape = RoundedCornerShape(cornerDp)
     // 扩散种子：本卡在根坐标系里的轮廓 + 卡片圆角；首帧退化（Rect.Zero）由调用方兜底
-    val cardCornerPx = with(LocalDensity.current) { 12.dp.toPx() }
+    val cardCornerPx = with(LocalDensity.current) { cornerDp.toPx() }
     var rowBounds by remember { mutableStateOf(Rect.Zero) }
 
     // 详情打开期间「弹起 + 描边 + 填充加深」；关闭动作一开始即快速回落（与面板滑出并行）
@@ -112,23 +116,15 @@ internal fun CourseRow(
         Modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp)
+            // 皮肤层在 clip 之前画硬投影（投影要落在卡片外），所以这里先 skinCard 再 clip
+            .skinCard(shape = shape, color = lerp(tone.container, tone.line, 0.45f * ring))
             .graphicsLayer {
                 val scale = press * (1f + 0.02f * lift)
                 scaleX = scale
                 scaleY = scale
                 this.shape = shape
                 clip = true
-            }.background(
-                lerp(
-                    // 底色一律用原色：课表里的色块不随时间褪色，今日页也得是同一个色
-                    // （「已结束」只靠文字透明度和角标表达，不去改底色，否则同一门课两处两种颜色）
-                    tone.container,
-                    tone.line,
-                    0.45f * ring,
-                ),
-                shape,
-            ).border(1.dp, tone.line.copy(alpha = 0.7f), shape)
-            .border(2.dp, tone.ink.copy(alpha = 0.9f * ring), shape)
+            }.border(2.dp, tone.ink.copy(alpha = 0.9f * ring), shape)
             .onGloballyPositioned { rowBounds = it.boundsInRoot() }
             .clickable(
                 interactionSource = pressSource,

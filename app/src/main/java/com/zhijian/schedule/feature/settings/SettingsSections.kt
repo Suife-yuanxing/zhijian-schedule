@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -27,10 +26,11 @@ import com.zhijian.schedule.core.data.db.TimetableEntity
 import com.zhijian.schedule.core.jw.credential.JwCredentialSummary
 import com.zhijian.schedule.core.theme.LocalCourseColors
 import com.zhijian.schedule.core.ui.JellySwitch
+import com.zhijian.schedule.core.ui.TapButton
 import com.zhijian.schedule.core.ui.TapTextButton
 import com.zhijian.schedule.core.ui.buttonFeedback
-import com.zhijian.schedule.core.ui.metal.CardTone
-import com.zhijian.schedule.core.ui.metal.metalCard
+import com.zhijian.schedule.core.ui.skin.CardTone
+import com.zhijian.schedule.core.ui.skin.skinCard
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -53,7 +53,7 @@ internal fun SettingsCard(content: @Composable () -> Unit) {
             .padding(top = 12.dp)
             .clip(shape)
             // 金属主题：设置分组是一块哑光金属板（SURFACE 档），倒角圈把它从暗底上切出来
-            .metalCard(shape = shape, color = colors.surface, tone = CardTone.SURFACE)
+            .skinCard(shape = shape, color = colors.surface, tone = CardTone.SURFACE)
             .padding(16.dp),
     ) {
         content()
@@ -267,14 +267,8 @@ internal fun BackupSection(
         )
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            val exportSource = remember { MutableInteractionSource() }
-            Button(
-                onClick = onExport,
-                interactionSource = exportSource,
-                modifier = Modifier.buttonFeedback(exportSource, pressedScale = 0.96f),
-            ) {
-                Text("导出备份")
-            }
+            // 走 TapButton 家族：MANGA 下才有墨线 + 硬投影
+            TapButton(onClick = onExport) { Text("导出备份") }
             TapTextButton(onClick = onImport) { Text("导入恢复") }
         }
     }

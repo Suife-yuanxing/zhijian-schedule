@@ -22,10 +22,11 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.zhijian.schedule.core.theme.LocalPersonality
+import com.zhijian.schedule.core.theme.Personality
 import com.zhijian.schedule.core.ui.island.IslandPalette
 import com.zhijian.schedule.core.ui.island.IslandTokens
-import com.zhijian.schedule.core.ui.metal.metalSurface
-import com.zhijian.schedule.core.ui.metal.rememberMetalTouchState
+import com.zhijian.schedule.core.ui.skin.rememberInkColor
 import kotlin.math.roundToInt
 
 /**
@@ -83,58 +84,51 @@ internal fun IslandIndicator(
 
 @Immutable
 internal sealed interface IslandIndicatorSkin {
-    /** 材质 Modifier 是 @Composable 的工厂（要读组合期的时钟），所以这里跟着标 */
+    /** 材质 Modifier 是 @Composable 的工厂（要读组合期的皮肤），所以这里跟着标 */
     @Composable
     fun modifier(): Modifier
 
     /**
-     * 金属档：选中胶囊是一枚**隆起的水银珠**。
+     * 选中胶囊：浅投影 + 自绘渐变胶囊（顶受光、底收柔）。
      *
-     * 与玻璃液滴的区别不是配色，而是物理：液滴是「透明的、内部有流动厚带」；
-     * 水银珠是「不透的、表面在反射环境」。所以这里用高抛光金属（chromeOverride 0.98），
-     * 靠着色器里的球冠法线扫出环境明暗，再加上一圈暗边把珠子从浮岛表面「拔起来」。
+     * MANGA 下投影与渐变都关掉（墨线世界里没有柔光），只留一圈墨线勾出选中格。
      */
-    data class Metal(
-        val tint: Color,
-        val clock: State<Float>?,
-    ) : IslandIndicatorSkin {
-        @Composable
-        override fun modifier(): Modifier {
-            val touch = rememberMetalTouchState()
-            return Modifier
-                .shadow(
-                    elevation = 6.dp,
-                    shape = IslandShape,
-                    ambientColor = Color.Black.copy(alpha = 0.22f),
-                    spotColor = Color.Black.copy(alpha = 0.42f),
-                ).metalSurface(
-                    shape = IslandShape,
-                    touch = touch,
-                    clock = clock,
-                    // 选中珠的抛光刻意**低于**浮岛本体：球面高光会把压在上面的文字吃掉
-                    // （真机抓到过）。0.55 仍读作"隆起的水银珠"，但中心留得住深色文字。
-                    chromeOverride = 0.55f,
-                    faceOverride = tint,
-                )
-        }
-    }
-
-    /** 纸面档：浅投影 + 自绘渐变胶囊（顶受光、底收柔） */
     data class Paper(
         val palette: IslandPalette,
     ) : IslandIndicatorSkin {
         @Composable
-        override fun modifier(): Modifier =
-            Modifier
-                // 选中胶囊离纸面一层：淡胶囊与浮岛底只有 1.14:1，纯靠色差读不出
-                // 「浮在上面」；一层浅投影把「选中」从色块推进到层次
-                .shadow(
-                    elevation = 4.dp,
-                    shape = IslandShape,
-                    ambientColor = Color.Black.copy(alpha = 0.06f),
-                    spotColor = Color.Black.copy(alpha = 0.14f),
-                ).clip(IslandShape)
-                .drawBehind { drawIslandPill(palette) }
+        override fun modifier(): Modifier {
+            val manga = LocalPersonality.current == Personality.MANGA
+            val ink = rememberInkColor()
+            return if (manga) {
+                Modifier
+                    .clip(IslandShape)
+                    .drawBehind {
+                        drawRoundRect(color = palette.chip.copy(alpha = palette.chipAlpha))
+                        val stroke =
+                            Personality.MANGA.skin.strokeDp.dp
+                                .toPx()
+                        drawRoundRect(
+                            color = ink,
+                            topLeft = Offset(stroke / 2f, stroke / 2f),
+                            size = Size(size.width - stroke, size.height - stroke),
+                            cornerRadius = CornerRadius((size.height - stroke) / 2f),
+                            style = Stroke(stroke),
+                        )
+                    }
+            } else {
+                Modifier
+                    // 选中胶囊离纸面一层：淡胶囊与浮岛底只有 1.14:1，纯靠色差读不出
+                    // 「浮在上面」；一层浅投影把「选中」从色块推进到层次
+                    .shadow(
+                        elevation = 4.dp,
+                        shape = IslandShape,
+                        ambientColor = Color.Black.copy(alpha = 0.06f),
+                        spotColor = Color.Black.copy(alpha = 0.14f),
+                    ).clip(IslandShape)
+                    .drawBehind { drawIslandPill(palette) }
+            }
+        }
     }
 }
 

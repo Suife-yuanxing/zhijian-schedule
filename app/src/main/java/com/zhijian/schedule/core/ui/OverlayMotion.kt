@@ -9,7 +9,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.zhijian.schedule.core.theme.LocalCoursePreset
+import com.zhijian.schedule.core.theme.LocalPersonality
+import com.zhijian.schedule.core.theme.Personality
 
 /**
  * 「浮在内容之上」这一类薄壳的统一表现：进出场时长与曲线、滑入比例、投影。
@@ -80,9 +81,9 @@ object OverlayMotion {
 /**
  * 浮层投影：三样浮在网页之上的薄壳共用这一份配方。
  *
- * ## 为什么金属档不投
- * 金属面本身已经由着色器建模了球冠明暗与倒角高光，再压一层黑影会把那块金属读成
- * 「一张贴了影的图片」。投影的职责是补回"没有建模的层"，而金属档已经建过了。
+ * ## 为什么 MANGA 不投软影
+ * 漫画里的「浮起来」是硬边色块（见 skinCard 的硬投影），模糊阴影在墨线世界里读作
+ * 「一张贴了影的图片」。所以这里对 MANGA 直接返回原 Modifier，由调用点的皮肤描边负责边界。
  *
  * ## 为什么浓度固定而不按档位分
  * 这里的三样浮层寿命都很短（五秒 / 一次操作），用户读的是"它浮着"而不是"它有多高"。
@@ -93,7 +94,7 @@ fun Modifier.overlayShadow(
     shape: Shape,
     elevation: Dp = OverlayMotion.ELEVATION,
 ): Modifier {
-    if (LocalCoursePreset.current.metal != null) return this
+    if (LocalPersonality.current == Personality.MANGA) return this
     return shadow(
         elevation = elevation,
         shape = shape,

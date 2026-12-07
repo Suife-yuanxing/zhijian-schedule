@@ -18,7 +18,10 @@ import javax.inject.Singleton
 
 data class AppSettings(
     val activeTableId: Long = 0L,
-    val themeId: String = ThemeIds.PAPER,
+    /** Personality id：manga / classic；旧版的 6 个 id 读到时由 ThemePresets.byId 落到 classic */
+    val themeId: String = ThemeIds.CLASSIC,
+    /** 强调色下标：色板跟着 Personality 走，越界时落到该性格的默认色 */
+    val accentIndex: Int = 0,
     /** 网格语言：editorial / block，与主题皮肤正交 */
     val gridStyle: String = GridStyles.EDITORIAL,
     val darkMode: Int = 0,
@@ -71,6 +74,7 @@ class SettingsStore
         private object Keys {
             val ACTIVE_TABLE = longPreferencesKey("active_table_id")
             val THEME = stringPreferencesKey("theme_id")
+            val ACCENT_INDEX = intPreferencesKey("accent_index")
             val GRID_STYLE = stringPreferencesKey("grid_style")
             val DARK_MODE = intPreferencesKey("dark_mode")
             val SHOW_WEEKEND = booleanPreferencesKey("show_weekend")
@@ -98,7 +102,8 @@ class SettingsStore
             dataStore.data.map { p ->
                 AppSettings(
                     activeTableId = p[Keys.ACTIVE_TABLE] ?: 0L,
-                    themeId = p[Keys.THEME] ?: ThemeIds.PAPER,
+                    themeId = p[Keys.THEME] ?: ThemeIds.CLASSIC,
+                    accentIndex = p[Keys.ACCENT_INDEX] ?: 0,
                     gridStyle = p[Keys.GRID_STYLE] ?: GridStyles.EDITORIAL,
                     darkMode = p[Keys.DARK_MODE] ?: 0,
                     showWeekend = p[Keys.SHOW_WEEKEND] ?: false,
@@ -124,6 +129,8 @@ class SettingsStore
         suspend fun setActiveTable(id: Long) = dataStore.edit { it[Keys.ACTIVE_TABLE] = id }
 
         suspend fun setTheme(id: String) = dataStore.edit { it[Keys.THEME] = id }
+
+        suspend fun setAccentIndex(index: Int) = dataStore.edit { it[Keys.ACCENT_INDEX] = index }
 
         suspend fun setGridStyle(id: String) = dataStore.edit { it[Keys.GRID_STYLE] = id }
 

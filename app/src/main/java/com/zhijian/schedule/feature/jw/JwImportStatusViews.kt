@@ -45,9 +45,9 @@ import com.zhijian.schedule.core.ui.TapIconButton
 import com.zhijian.schedule.core.ui.TapTextButton
 import com.zhijian.schedule.core.ui.TypeScale
 import com.zhijian.schedule.core.ui.island.Contrast
-import com.zhijian.schedule.core.ui.metal.CardTone
-import com.zhijian.schedule.core.ui.metal.metalCard
 import com.zhijian.schedule.core.ui.overlayShadow
+import com.zhijian.schedule.core.ui.skin.CardTone
+import com.zhijian.schedule.core.ui.skin.skinCard
 
 /** WCAG 2.1 AA 对正文（非大字）的对比度门槛：本页所有次要文字都按它求解 */
 private const val MIN_BODY_CONTRAST = 4.5
@@ -457,7 +457,7 @@ internal fun CredentialSaveBubble(
                 .clip(shape)
                 // RAISED：这是浮在网页之上、等着被处理的一张卡，读作"焦点"。
                 // 与设置页那些 SURFACE 档的分组卡拉开一档，用户一眼看出它是临时的
-                .metalCard(shape = shape, color = colors.surface, tone = CardTone.RAISED)
+                .skinCard(shape = shape, color = colors.surface, tone = CardTone.RAISED)
                 .padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 8.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {

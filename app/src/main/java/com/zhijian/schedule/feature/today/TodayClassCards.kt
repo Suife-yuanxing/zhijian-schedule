@@ -6,7 +6,6 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -41,11 +40,11 @@ import com.zhijian.schedule.core.ui.Motion
 import com.zhijian.schedule.core.ui.cardTilt
 import com.zhijian.schedule.core.ui.cardTiltGlare
 import com.zhijian.schedule.core.ui.cardTiltParallax
-import com.zhijian.schedule.core.ui.metal.CardTone
-import com.zhijian.schedule.core.ui.metal.metalCard
 import com.zhijian.schedule.core.ui.rememberCardTiltState
 import com.zhijian.schedule.core.ui.rememberFocusCardTiltStyle
 import com.zhijian.schedule.core.ui.rememberMotionAllowed
+import com.zhijian.schedule.core.ui.skin.CardTone
+import com.zhijian.schedule.core.ui.skin.skinCard
 import com.zhijian.schedule.core.util.TimeUtils
 import java.time.Duration
 import java.time.LocalDateTime
@@ -84,8 +83,6 @@ internal fun CurrentClassCard(
     val tilt = rememberCardTiltState()
     val tiltStyle = rememberFocusCardTiltStyle()
     val motionAllowed = rememberMotionAllowed()
-    // 金属主题判定：焦点卡要用金属板而不是 tone.container 铺底
-    val preset = LocalCoursePreset.current
     val sectionText =
         when {
             item.course.startSection <= 0 -> null
@@ -142,15 +139,9 @@ internal fun CurrentClassCard(
             .fillMaxWidth()
             // 倾动/抬升在最外层图层：clip 之后的背景与流光都跟着卡面一起转
             .cardTilt(state = tilt, shape = shape, style = tiltStyle, enabled = motionAllowed)
+            // 皮肤层在 clip 之前画硬投影（投影要落在卡片外），焦点卡是整页最该「浮起来」的一块
+            .skinCard(shape = shape, color = tone.container, tone = CardTone.RAISED)
             .clip(shape)
-            // 金属主题：焦点卡是一块抛光到会反光的彩色金属片（RAISED）；其余主题保持 tone.container 铺底
-            .let { base ->
-                if (preset.metal != null) {
-                    base.metalCard(shape = shape, color = tone.container, tone = CardTone.RAISED)
-                } else {
-                    base.background(tone.container, shape)
-                }
-            }
             // 流光必须压在背景之后、文字之前：只提亮卡面，不洗淡课名与倒计时。
             // 高光/暗面取本课的同色相色调：白光会把绿色卡面洗成白斑，黑罩会把绿色压成脏橄榄
             .cardTiltGlare(
@@ -159,8 +150,7 @@ internal fun CurrentClassCard(
                 style = tiltStyle,
                 highlight = tone.highlight,
                 shade = tone.shade,
-            ).border(1.dp, tone.line, shape)
-            .padding(horizontal = 18.dp, vertical = 16.dp),
+            ).padding(horizontal = 18.dp, vertical = 16.dp),
     ) {
         Row(
             Modifier.cardTiltParallax(state = tilt, style = tiltStyle, depth = 12.dp),
@@ -285,13 +275,7 @@ internal fun NextClassCard(
     Row(
         Modifier
             .fillMaxWidth()
-            .let { base ->
-                if (preset.metal != null) {
-                    base.metalCard(shape = shape, color = tone.container, tone = CardTone.SURFACE)
-                } else {
-                    base.background(tone.container, shape)
-                }
-            }.border(1.dp, tone.line.copy(alpha = if (preset.metal != null) 0.45f else 1f), shape)
+            .skinCard(shape = shape, color = tone.container, tone = CardTone.SURFACE)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
