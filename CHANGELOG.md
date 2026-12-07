@@ -12,6 +12,10 @@
 
 ## [Unreleased]
 
+## [1.0.21] - 2026-12-07
+
+*提交区间：v1.0.20..v1.0.21（22 个提交）— 教务会话的持久化与主动保活；另有 UI 人格从六套配色预设改为「两套性格 + 强调色」、卡片与按钮画法收进皮肤层*
+
 ### Added
 
 - feat(theme): **UI 人格从「六套配色预设」换成「两套性格 + 强调色」**（入口：我的 → 外观）。下线 `paper` / `dynamic` / `minimal` / `amoled` / `candy` / `chrome` 六套预设，只留 **MANGA**（Inked comic panels）与 **CLASSIC**（Clean Material 3）；旧 id 由 `ThemePresets.byId` 一律落到 CLASSIC，升级用户不会因为设置里还留着退役 id 而崩溃或掉回默认纸色。颜色与画法拆成两层：颜色（`core/theme`）是用户随手能换的，画法（`core/ui/skin`）是这套风格的身份——混在一个数据结构里，换色就会顺带改掉性格。
@@ -19,6 +23,8 @@
 - feat(theme): 强调色独立成 `AccentOption`（亮 / 暗两档，两档都要求 `onLight` / `onDark` 达 WCAG AA），MANGA 5 色、CLASSIC 6 色，色板跟着当前人格走；下标越界落到该人格的默认色，不做跨人格迁移。切换强调色刻意绕过圆形扩散（换色只是同一套皮肤里的色板切换，直接换色比「定格取帧再铺开」干净）。
 - feat(ui): 皮肤层 `core/ui/skin/`：`Modifier.skinCard(shape, color, tone)` 分三档材质 —— `SURFACE` 普通卡、`RAISED` 焦点卡（墨线更粗、投影更远）、`INSET` 内嵌块（只描边、不投影）、`ACTION` 可点击动作面。硬投影用 `drawBehind` 画在卡片 bounds 之外，所以**必须排在 `clip` 之前**（调用点若先 clip 再 skinCard，投影会被裁掉）。网点浓度 0.07、间距 8dp、半径 0.7dp：只改「纸感」，不吃文字对比度。
 
+- feat(jw): **教务会话 Cookie 加密持久化**。课表抓取成功后，把教务域与实际访问到的统一认证域（同注册域）的会话写进一份加密快照：Keystore AES-GCM、`noBackupFilesDir` 下原子写入（`.tmp` + rename），不进备份、不参与导出、不落日志。下次抓取前只把系统 `CookieManager` 里**缺失**的 Cookie 补回去——系统里已有的名字一律不覆盖，避免旧快照顶掉用户刚登录得到的新会话。已过期与已删除的记录不会被复活；`edu.cn` 这类二级公共后缀按「同校」判断，杜绝跨校串号。
+- feat(jw): **教务会话主动保活**。每小时一次本地巡检，不联网；持久 Cookie 进入到期前 6 小时窗口、无过期时间的会话 Cookie 距最近活动满 6 小时，才复用适配器的只读课表抓取发一次请求，争取让学校刷新会话有效期。保活与正常同步共用会话互斥锁、拿到锁后重新判断条件；结果直接丢弃——不跑课表 Diff、不写 Room、不刷新成绩、不更新「上次成功同步时间」、不发通知。跟随「每日自动同步」开关，冷启动自动恢复排程。
 ### Changed
 
 - refactor(ui): **全部卡片的画法收进皮肤层**。原先二十来个文件各写一遍 `background(colors.surface, RoundedCornerShape(...))`，金属主题靠 `metalCard` 逐处替换；现在页面只说「这里有一张卡」，怎么画由人格决定。`core/ui/metal/` 十一个文件与 `core/theme/MetalSpec.kt` 全部下线。
