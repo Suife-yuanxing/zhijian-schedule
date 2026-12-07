@@ -915,6 +915,55 @@ git commit -m "docs(jw): 保活实施计划与验证记录"
 **HyperOS 限制：** `cmd jobscheduler run -f <pkg> <jobId>` 被系统拒绝（`Could not find job`），
 无法手动强制触发 Worker，所以真机验证只能依赖自然排程。
 
+### 真实学校 Cookie 真机验证（PKG110 / 3B6F6DE7EB6P9WV5，2026-12-07 19:14-19:27）
+
+用真实教务（`https://jw.dgpt.edu.cn/jsxsd/`，强智 jsxsd）完成一次真实登录与抓取后，
+对保活链路做了端到端验证。
+
+**真实快照的实际形态（诊断日志实录）：**
+
+```
+snapshot group=jw.dgpt.edu.cn hosts=[jw.dgpt.edu.cn, authserver.dgpt.edu.cn] records=9
+  expiries=[name:null, JSESSIONID:null, SERVERID:null, route:null, JSESSIONID:null,
+            CASTGC:null, ...CookieLocaleResolver.LOCALE:null, MULTIFACTOR_BROWSER_FINGERPRINT:null,
+            happyVoyage:null]
+```
+
+- 教务域与统一认证域（`authserver.dgpt.edu.cn`）都进了同一组作用域，共 9 条 Cookie；
+- **所有记录的 `expiresAt` 都是 `null`**——真实学校下发的是纯会话 Cookie
+  （本机侧独立核对也确认 `JSESSIONID` / `SERVERID` 均无 `Expires`）。
+  这正好落在设计 §4.2 的判据上：真实场景走「满 6 小时」周期，而不是到期前窗口。
+
+**已实际验证的三条行为：**
+
+| 行为 | 证据 |
+| --- | --- |
+| 真实快照能落盘 | `jw-cookies.bin` 4160 字节；`jw-credential.bin` 同时写入，说明是真实登录产生的快照 |
+| 条件满足时**真的发出请求** | 推进到 16.1 小时后：`isDue=true` → `recheck isDue=true` → `FIRING url=https://jw.dgpt.edu.cn/jsxsd/`；随后快照被写入，`lastAttempt` 落盘 |
+| 节流生效，刚保活过不再请求 | 距上次尝试约 1.6 分钟时：`isDue=false`，Worker 直接 `Result.success()`，无 `FIRING` |
+| 真实抓取可用 | 抓到 58 门真实课程、学期「2026-2027学年第一学期」、作息 12 节 |
+
+**验证手段与其边界：**
+
+- 触发「条件满足」用的是**临时诊断改动**（在诊断入口把 `now` 推进、加诊断日志、
+  启动时排一次性保活任务），验证后已全部撤回；撤回后 `git diff` 为空，
+  工作区与已提交版本完全一致。
+- 因此可以确认：**产品代码路径**在条件满足时会发出请求、在节流内不会重复请求。
+  一次性排程与时钟推进只是把「等到 6 小时后」压缩进验证窗口，不改变判定逻辑。
+
+**仍未验证（无法由客户端证明）：**
+
+- **学校是否因这次请求延长了服务端会话有效期**：这只能在真实使用中观察
+  （例如隔天不重新登录仍能抓到课表）。mock 与本轮验证都只能证明请求已按条件发出。
+- **WorkManager 时机不精确**：每小时巡检受休眠与厂商省电策略影响，实际执行可能延迟。
+
+**环境限制记录：**
+
+- 设备走蜂窝网络时，学校云防护返回 502（判定为校外访问）；本次验证在设备能访问
+  学校源站的网络条件下完成。
+- HyperOS 拒绝 `cmd jobscheduler run -f <pkg> <jobId>`（`Could not find job`），
+  无法从外部强制触发 Worker。
+
 ### mock 工具：验证期间的临时改动已撤回
 
 验证过程中曾在 `tools/mock-jw/server.mjs` 临时加过两样东西（课表接口下发带 `Max-Age`
@@ -923,5 +972,7 @@ git commit -m "docs(jw): 保活实施计划与验证记录"
 按用户要求，**这些改动已全部撤回**，`tools/mock-jw/server.mjs` 恢复原样：
 mock 仍然只下发无过期时间的会话 Cookie，也不提供请求计数端点。
 
-因此上面「未验证项」的缺口保持不变——本轮真机没有观察到「条件满足时发出保活请求」，
-该分支目前只有单测覆盖。若今后要补这条真机验证，需要另行授权修改 mock（或换用真实学校环境）。
+mock 阶段的缺口后来由上面的「真实学校 Cookie 真机验证」补齐，也就是说
+「条件满足时发出保活请求」与「节流内不重复请求」两条都已在真机上观察到，
+不再只有单测覆盖。目前仍缺的只有一条：学校是否真的延长了服务端会话有效期，
+那只能在真实使用中观察。
