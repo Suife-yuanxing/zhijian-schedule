@@ -239,6 +239,17 @@ function readBody(req) {
   });
 }
 
+/** 课表接口被调用的次数：保活验证靠它判断「有没有真的发请求」 */
+let scheduleHits = 0;
+
+/**
+ * 课表接口下发持久 Cookie 的 Max-Age（秒）。
+ *
+ * 可用环境变量 `MOCK_COOKIE_MAX_AGE` 覆盖；设成 60 时抓取后立刻进入
+ * 保活窗口，用来验证「条件满足就真的发一次请求」。
+ */
+let mockFastExpireSeconds = Number(process.env.MOCK_COOKIE_MAX_AGE || 86400);
+
 /**
  * 登录页渲染：把 `<!--ERROR-->` 占位换成一行错误提示。
  *
@@ -270,6 +281,17 @@ function checkLogin(form) {
 const server = createServer((req, res) => {
   const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
   const path = url.pathname;
+
+  // 课表请求计数：验证「保活到底有没有真的发请求」靠它，不靠 App 日志（App 按设计不记这类日志）
+  if (path === '/jwglxt/kbcx/xskbcx_cxXsKb.html') {
+    scheduleHits += 1;
+    console.log(`[mock-jw] 课表请求 第 ${scheduleHits} 次  ${new Date().toISOString()}`);
+  }
+
+  if (path === '/mock-stats') {
+    send(res, 200, 'application/json; charset=utf-8', JSON.stringify({ scheduleHits }));
+    return;
+  }
 
   if (path === '/health') {
     send(res, 200, 'application/json; charset=utf-8', JSON.stringify({ ok: true }));
@@ -322,7 +344,15 @@ const server = createServer((req, res) => {
     req.on('data', (chunk) => { body += chunk; });
     req.on('end', () => {
       // 真实接口按 xnm/xqm 查学期；这里不校验，直接返回固定假数据
-      send(res, 200, 'application/json; charset=utf-8', JSON.stringify({ kbList: KB_LIST, echo: body }));
+      //
+      // Cookie 的 Max-Age 由 mockFastExpireSeconds 决定：
+      // - 默认 86400s，模拟「正方每次课表请求都会续签，到期时间被推后」的正常情况；
+      // - 设成 60s 时，抓取完成即刻满足「进入到期前 6 小时窗口」，
+      //   用来在真机上验证保活确实会发出请求（HyperOS 拒绝 cmd jobscheduler 强触）。
+      // 只改 mock 的下发值，App 侧判断逻辑一个字都不用动。
+      send(res, 200, 'application/json; charset=utf-8', JSON.stringify({ kbList: KB_LIST, echo: body }), {
+        'Set-Cookie': 'mockPersistence=' + Date.now() + '; Path=/; Max-Age=' + mockFastExpireSeconds,
+      });
     });
     return;
   }
