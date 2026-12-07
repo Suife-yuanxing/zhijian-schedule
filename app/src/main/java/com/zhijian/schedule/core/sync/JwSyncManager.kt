@@ -7,6 +7,9 @@ import com.zhijian.schedule.core.jw.JwAdapter
 import com.zhijian.schedule.core.jw.JwAdapterRegistry
 import com.zhijian.schedule.core.jw.JwException
 import com.zhijian.schedule.core.jw.JwFetchResult
+import com.zhijian.schedule.core.jw.cookie.JwCookiePlan
+import com.zhijian.schedule.core.jw.cookie.JwCookieRestorer
+import com.zhijian.schedule.core.jw.cookie.JwCookieStore
 import com.zhijian.schedule.core.jw.toEntity
 import com.zhijian.schedule.core.model.ImportPreview
 import com.zhijian.schedule.core.model.ImportSource
@@ -26,6 +29,11 @@ import javax.inject.Singleton
  * 教务抓取 → Diff → 自动应用 → 变更通知（方案 4.10）。
  * 手动导入与自动同步共用同一套适配器，保证解析结果一致。
  * 课表抓取成功后顺带刷新成绩缓存（仅强智 jsxsd）；会话过期由适配器侧按能力静默恢复。
+ *
+ * ## 会话快照的接入点
+ * 抓取前 [JwCookieRestorer.restore] 把加密快照里系统缺失的 Cookie 补回去，
+ * 抓取期间 [JwCookieStore.beginScope] 打开写入作用域，让适配器的响应增量落进快照。
+ * 两者都在这里统一开关，预抓取 / 手动抓取 / 自动同步三条链路共用，不会各写一份。
  */
 @Singleton
 class JwSyncManager
@@ -35,6 +43,8 @@ class JwSyncManager
         private val repository: ScheduleRepository,
         private val gradeDao: GradeDao,
         private val settingsStore: SettingsStore,
+        private val cookieStore: JwCookieStore,
+        private val cookieRestorer: JwCookieRestorer,
         @ApplicationContext private val context: Context,
     ) {
         sealed interface FetchResult {
@@ -74,7 +84,7 @@ class JwSyncManager
                                 "可先用 Excel / CSV 导入",
                             retryable = false,
                         )
-                val fetched = fetchWithRetry(adapter, url, totalWeeks)
+                val fetched = fetchWithSession(adapter, url, totalWeeks)
                 val drafts = fetched.courses
                 if (drafts.isEmpty()) {
                     FetchResult.Failed("未解析到课程数据，请确认已进入课表页面")
@@ -108,6 +118,39 @@ class JwSyncManager
                 FetchResult.Failed(e.message ?: "抓取失败")
             } catch (e: Exception) {
                 FetchResult.Failed(e.message ?: "网络异常")
+            }
+        }
+
+        /**
+         * 会话恢复 + 写入作用域 + 抓取。
+         *
+         * ## 为什么作用域要包住整个抓取过程
+         * 适配器的每个响应都可能轮换会话（`Set-Cookie: JSESSIONID=新值`），
+         * 只包住第一次请求会漏掉后面的轮换，快照就永远停在旧会话上。
+         *
+         * ## 为什么恢复失败要继续
+         * 快照可能不存在、可能损坏、也可能因为学校改了 Cookie 名而完全对不上。
+         * 这些都是「没有快照」的等价情况，抓取本身还能靠系统现有会话成功。
+         * 恢复只在有明确收益时写回，失败一律静默。
+         */
+        private suspend fun fetchWithSession(
+            adapter: JwAdapter,
+            url: String,
+            totalWeeks: Int,
+        ): JwFetchResult {
+            val host = JwCookiePlan.hostOfUrl(url)
+            var scoped = false
+            if (host != null) {
+                // 先恢复：restore 会返回本组已记录的教务域与认证域，
+                // 写入作用域必须带上它们，否则 SSO 恢复途中换发的新票据落不进快照
+                val recordedHosts = runCatching { cookieRestorer.restore(url) }.getOrDefault(emptySet())
+                cookieStore.beginScope(group = host, hosts = recordedHosts + host)
+                scoped = true
+            }
+            return try {
+                fetchWithRetry(adapter, url, totalWeeks)
+            } finally {
+                if (scoped) cookieStore.endScope()
             }
         }
 
@@ -187,6 +230,22 @@ class JwSyncManager
                 }
                 FetchResult.NoConfig -> result
             }
+
+        /**
+         * 抓取成功后补存 WebView 侧的会话 Cookie。
+         *
+         * ## 为什么在同步层而不是 ViewModel
+         * 「哪些页面算本次会话」「怎么读 Cookie」「写进哪份快照」都是会话持久化的知识，
+         * 与页面无关；放在这里，将来别的入口（脚本导入、考试抓取）要补存时不用重复实现。
+         * 教务地址以当前设置为准，与 [fetchPreview] 同一个来源。
+         *
+         * @param visitedUrls 本次会话实际访问过的 HTTP(S) 页面
+         */
+        suspend fun persistWebViewSession(visitedUrls: Collection<String>) {
+            val jwUrl = settingsStore.settings.first().jwUrl
+            if (jwUrl.isBlank() || visitedUrls.isEmpty()) return
+            runCatching { cookieRestorer.captureFromWebView(jwUrl = jwUrl, visitedUrls = visitedUrls) }
+        }
 
         private companion object {
             /** 首次 + 一次退避重试，覆盖学校 WAF 的短时抖动；后台同步还有 WorkManager 层重试 */

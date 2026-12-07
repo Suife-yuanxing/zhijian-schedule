@@ -17,6 +17,7 @@ import com.zhijian.schedule.core.data.db.MIGRATION_1_2
 import com.zhijian.schedule.core.data.db.MIGRATION_2_3
 import com.zhijian.schedule.core.data.db.TimeModeDao
 import com.zhijian.schedule.core.data.db.TimetableDao
+import com.zhijian.schedule.core.jw.cookie.JwCookieStore
 import com.zhijian.schedule.core.jw.script.ScriptStore
 import com.zhijian.schedule.core.net.ExpiredCertTolerance
 import com.zhijian.schedule.core.net.JwAssetCache
@@ -94,14 +95,17 @@ object AppModule {
      * TLS 走 [ToleratedTls]：系统 TrustManager 原样保留，只在"本校门户证书过期"
      * 这一种失败上放行（见 [ExpiredCertTolerance]）——WebView 能过、抓取也必须能过，
      * 否则用户登进去却抓不到课表，报的还是同一个证书错误。
+     *
+     * CookieJar 带上 [JwCookieStore]：抓取链路的响应会增量写进加密快照，
+     * 供进程被杀后的下一次抓取恢复会话（见 [WebViewCookieJar] 的 KDoc）。
      */
     @Provides
     @Singleton
-    fun provideOkHttpClient(): OkHttpClient {
+    fun provideOkHttpClient(cookieStore: JwCookieStore): OkHttpClient {
         val tls = ToleratedTls.create()
         return OkHttpClient
             .Builder()
-            .cookieJar(WebViewCookieJar())
+            .cookieJar(WebViewCookieJar(snapshotStore = cookieStore))
             .sslSocketFactory(tls.socketFactory, tls.trustManager)
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(20, TimeUnit.SECONDS)

@@ -115,6 +115,9 @@ class JwImportViewModel
         var scriptRunning by mutableStateOf(false)
             private set
 
+        /** 本次会话访问过的 HTTP(S) 页面（去重、有上限）：成功抓取后据此补存会话 Cookie */
+        private val visitedUrls = mutableListOf<String>()
+
         /** 脚本 warnings / 管理操作反馈（accent 色提示条） */
         var scriptNotice by mutableStateOf<String?>(null)
             private set
@@ -583,8 +586,42 @@ class JwImportViewModel
             }
         }
 
+        /**
+         * 记下本次会话实际访问过的 HTTP(S) 页面，供成功抓取后补存会话 Cookie。
+         *
+         * ## 为什么只记地址，不在这里读 Cookie
+         * `CookieManager.getCookie()` 要在**登录完成之后**读才有意义：登录页阶段读到的
+         * 是匿名会话，存下来只会污染快照。地址簿是廉价的纯数据，先攒着，
+         * 等 [fetchNow] 确认抓取成功后，再按这份名单一次性补存。
+         *
+         * ## 为什么要有上限
+         * 教务门户常把菜单点成一串 iframe 跳转，一次使用能过几十个地址。
+         * 名单只用于去重后读 Cookie，超过上限就丢最早的——最早那些基本是登录页。
+         */
+        private fun rememberVisited(value: String) {
+            if (value.isBlank() || !value.startsWith("http", ignoreCase = true)) return
+            if (visitedUrls.size >= MAX_VISITED_URLS) visitedUrls.removeAt(0)
+            if (visitedUrls.none { it == value }) visitedUrls.add(value)
+        }
+
+        /**
+         * 抓取成功后的会话补存。
+         *
+         * 放在这里而不是登录成功时：登录成功只说明「页面认为进了系统」，
+         * 抓取成功才说明服务端真的认可这份会话。只有被服务端验证过的会话才值得保存。
+         *
+         * 具体怎么读、怎么合并由 [JwSyncManager.persistWebViewSession] 负责——
+         * 那是会话层的知识，不该长在页面 ViewModel 里。
+         */
+        private fun persistSessionCookies() {
+            val visited = visitedUrls.toList()
+            if (visited.isEmpty()) return
+            viewModelScope.launch { syncManager.persistWebViewSession(visited) }
+        }
+
         fun onPageUrl(value: String) {
             pageUrl = value
+            rememberVisited(value)
             maybePrefetch()
             // 原生侧兜底：有的学校登录页跳转后的 URL 特征在我们的名单里，页面内的
             // loginProbeJs 未必能同时命中（比如整页被 WebVPN 包了一层）。
@@ -664,11 +701,15 @@ class JwImportViewModel
                     prefetched = null
                     prefetchReady = false
                     preview = ready.preview.withMissingInfo()
+                    persistSessionCookies()
                 } else {
                     // WebView 已停在课表页时（URP / 树维 带学期参数），优先用它抓，而不是地址栏
                     val effective = pageUrl.takeIf { isSameHost(it, trimmed) }
                     when (val result = syncManager.fetchForPreview(effective)) {
-                        is JwSyncManager.FetchResult.Success -> preview = result.preview.withMissingInfo()
+                        is JwSyncManager.FetchResult.Success -> {
+                            preview = result.preview.withMissingInfo()
+                            persistSessionCookies()
+                        }
                         is JwSyncManager.FetchResult.Failed -> {
                             errorMessage = result.message
                             needsLogin = result.needsLogin
@@ -800,5 +841,8 @@ class JwImportViewModel
 
             /** 账号密码的长度上限：正常教务凭据远小于此值，超出的按伪造处理 */
             private const val MAX_CREDENTIAL_LENGTH = 200
+
+            /** 访问地址簿上限：只用于成功抓取后补存会话，不需要留全量历史 */
+            private const val MAX_VISITED_URLS = 24
         }
     }

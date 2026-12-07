@@ -54,6 +54,7 @@
 - [2026-10-25-jw-script-engine.md](plans/2026-10-25-jw-script-engine.md) — 教务脚本引擎 12 任务实施计划：WebView 页面上下文注入执行器、manifest 契约、内置/本地导入/远程仓库三件套分发。
 - [2026-11-04-fab-morph-and-reveal-motion.md](plans/2026-11-04-fab-morph-and-reveal-motion.md) — 加号形变与扩散转场实施计划：11 项任务、逐文件改动边界、已执行的四项验证（编译 / 1020 项单测 / ktlint / detekt）与七步真机验收清单；未执行项据实标注。
 - [2026-12-06-根页切换逻辑收拢.md](plans/2026-12-06-根页切换逻辑收拢.md) — 根页切换逻辑收拢的实施计划：7 个任务（身份表 TDD → 四处判定查表 → 闸门路由派生 → 宿主查表 → 9 个具名转场函数 → 全量门禁 → 一次提交），每个改代码的步骤给完整替换文本，含逐条等价核对表、设计覆盖对照与自审记录。
+- [2026-12-07-jw-cookie-persistence.md](plans/2026-12-07-jw-cookie-persistence.md) — 教务 Cookie 加密持久化的实施计划与执行记录：纯逻辑/加密存储/CookieManager 协调三层拆分、接入抓取与 WebView 的改动边界、20 项新增单测，以及实施中发现并修正的三处串号与覆盖缺陷。
 
 ## specs/ — 设计规格
 
