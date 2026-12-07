@@ -785,7 +785,14 @@ class JwImportViewModel
             autoSyncEnabled = enabled
             viewModelScope.launch {
                 settingsStore.setAutoSync(enabled)
-                if (enabled) scheduler.enableDaily() else scheduler.disableDaily()
+                // 两类排程必须同步开关：只关每日同步会让保活继续在后台请求学校
+                if (enabled) {
+                    scheduler.enableDaily()
+                    scheduler.enableKeepAlive()
+                } else {
+                    scheduler.disableDaily()
+                    scheduler.disableKeepAlive()
+                }
             }
         }
 

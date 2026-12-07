@@ -79,6 +79,8 @@ class ZhiJianApp :
             val settings = settingsStore.settings.first()
             if (settings.autoSyncEnabled && settings.jwUrl.isNotBlank()) {
                 syncScheduler.enableDaily()
+                // 老用户升级后不需要重新开关：开关状态已经在设置里，这里补齐排程即可
+                syncScheduler.enableKeepAlive()
                 syncScheduler.runCatchUpIfNeeded(settings.lastSyncTime)
             }
         }

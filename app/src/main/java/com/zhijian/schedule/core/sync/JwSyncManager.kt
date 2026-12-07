@@ -10,6 +10,7 @@ import com.zhijian.schedule.core.jw.JwFetchResult
 import com.zhijian.schedule.core.jw.cookie.JwCookiePlan
 import com.zhijian.schedule.core.jw.cookie.JwCookieRestorer
 import com.zhijian.schedule.core.jw.cookie.JwCookieStore
+import com.zhijian.schedule.core.jw.cookie.JwKeepAlivePolicy
 import com.zhijian.schedule.core.jw.toEntity
 import com.zhijian.schedule.core.model.ImportPreview
 import com.zhijian.schedule.core.model.ImportSource
@@ -20,6 +21,8 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import okhttp3.OkHttpClient
 import java.io.IOException
 import javax.inject.Inject
@@ -47,6 +50,12 @@ class JwSyncManager
         private val cookieRestorer: JwCookieRestorer,
         @ApplicationContext private val context: Context,
     ) {
+        /**
+         * 会话级互斥：保活与正常同步都会恢复 Cookie、都会访问学校。
+         * 并发执行会同时写 `CookieManager`、同时占用学校会话配额。
+         */
+        private val sessionMutex = Mutex()
+
         sealed interface FetchResult {
             /** [sectionsUpdated] 表示本次抓取顺带改写了作息时间 */
             data class Success(
@@ -75,7 +84,7 @@ class JwSyncManager
             val settings = settingsStore.settings.first()
             val url = urlOverride?.takeIf { it.isNotBlank() } ?: settings.jwUrl
             if (url.isBlank()) return FetchResult.NoConfig
-            val totalWeeks = repository.activeTimetable.first()?.totalWeeks ?: 20
+            val totalWeeks = repository.activeTimetable.first()?.totalWeeks ?: DEFAULT_TOTAL_WEEKS
             return try {
                 val adapter =
                     JwAdapterRegistry.forUrl(url)
@@ -137,22 +146,101 @@ class JwSyncManager
             adapter: JwAdapter,
             url: String,
             totalWeeks: Int,
-        ): JwFetchResult {
-            val host = JwCookiePlan.hostOfUrl(url)
-            var scoped = false
-            if (host != null) {
-                // 先恢复：restore 会返回本组已记录的教务域与认证域，
-                // 写入作用域必须带上它们，否则 SSO 恢复途中换发的新票据落不进快照
-                val recordedHosts = runCatching { cookieRestorer.restore(url) }.getOrDefault(emptySet())
-                cookieStore.beginScope(group = host, hosts = recordedHosts + host)
-                scoped = true
+        ): JwFetchResult =
+            sessionMutex.withLock {
+                val host = JwCookiePlan.hostOfUrl(url)
+                var scoped = false
+                if (host != null) {
+                    // 先恢复：restore 会返回本组已记录的教务域与认证域，
+                    // 写入作用域必须带上它们，否则 SSO 恢复途中换发的新票据落不进快照
+                    val recordedHosts = runCatching { cookieRestorer.restore(url) }.getOrDefault(emptySet())
+                    cookieStore.beginScope(group = host, hosts = recordedHosts + host)
+                    scoped = true
+                }
+                try {
+                    fetchWithRetry(adapter, url, totalWeeks)
+                } finally {
+                    if (scoped) cookieStore.endScope()
+                }
             }
-            return try {
-                fetchWithRetry(adapter, url, totalWeeks)
-            } finally {
-                if (scoped) cookieStore.endScope()
+
+        /**
+         * 主动保活（设计 §5.3）：只让学校看见「这个会话还在用」，不改课表。
+         *
+         * ## 为什么拿到锁后还要再判断一次
+         * 等锁的时间里，每日同步或用户手动抓取可能已经成功——那本身就是一次活动。
+         * 不再判断就会多打一次注定重复的请求。
+         *
+         * ## 为什么丢弃课程结果
+         * 保活不是同步：写 Room、跑 Diff、发通知会把「保持登录」变成一次数据变更，
+         * 用户会在毫不知情时收到课表变更提示。
+         *
+         * @return true = 确实发出了请求（无论学校回什么）
+         */
+        suspend fun keepAlive(now: Long = System.currentTimeMillis()): Boolean {
+            val target = keepAliveTarget(now) ?: return false
+            return sessionMutex.withLock { recheckAndFire(target, now) }
+        }
+
+        /** 保活前的本地判断；不满足条件时返回 null，调用方直接跳过、不碰网络 */
+        private suspend fun keepAliveTarget(now: Long): KeepAliveTarget? {
+            val settings = settingsStore.settings.first()
+            val url = settings.jwUrl
+            val host = JwCookiePlan.hostOfUrl(url)
+            val adapter = JwAdapterRegistry.forUrl(url)
+            if (!settings.autoSyncEnabled || host == null || adapter == null) return null
+            val group = runCatching { cookieStore.load(host, now) }.getOrNull()
+            return if (JwKeepAlivePolicy.isDue(group, settings.lastSyncTime, now)) {
+                val totalWeeks = repository.activeTimetable.first()?.totalWeeks ?: DEFAULT_TOTAL_WEEKS
+                KeepAliveTarget(url, host, adapter, totalWeeks)
+            } else {
+                null
             }
         }
+
+        /** 临界区内重新确认条件并发出一次只读抓取 */
+        private suspend fun recheckAndFire(
+            target: KeepAliveTarget,
+            now: Long,
+        ): Boolean {
+            val fresh = settingsStore.settings.first()
+            val freshGroup = runCatching { cookieStore.load(target.host, now) }.getOrNull()
+            if (!JwKeepAlivePolicy.isDue(freshGroup, fresh.lastSyncTime, now)) return false
+            // 先记尝试时间再发请求：明确失败也要被节流挡住，不能每小时重撞
+            cookieStore.markKeepAliveAttempt(target.host, now)
+            fireReadOnly(target)
+            return true
+        }
+
+        /**
+         * 发一次只读课表抓取，结果直接丢弃。
+         *
+         * 失败一律吞掉并返回「请求已发出」：登录失效、解析失败、网络异常都不改变
+         * 「学校那边可能已经被这次请求唤醒过」这个事实，Worker 也不需要区分它们来重试。
+         */
+        private suspend fun fireReadOnly(target: KeepAliveTarget) {
+            val recordedHosts = runCatching { cookieRestorer.restore(target.url) }.getOrDefault(emptySet())
+            cookieStore.beginScope(group = target.host, hosts = recordedHosts + target.host)
+            try {
+                target.adapter.fetchSchedule(client, target.url, target.totalWeeks)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: JwException) {
+                // 登录失效 / 页面结构变化：请求已经发出去，只是学校没给会话续期
+            } catch (_: IOException) {
+                // 网络抖动：由 Worker 的有限重试兜住
+            } finally {
+                cookieStore.endScope()
+            }
+        }
+
+        /** 一次保活请求的目标：本地判断通过后就不再变，避免临界区内重复解析 */
+        private data class KeepAliveTarget(
+            val url: String,
+            val host: String,
+            val adapter: JwAdapter,
+            val totalWeeks: Int,
+        )
 
         /**
          * 学校 WAF / 源站抖动时常返回 5xx 或直接断连，单次失败不代表真的不可用。
@@ -251,5 +339,8 @@ class JwSyncManager
             /** 首次 + 一次退避重试，覆盖学校 WAF 的短时抖动；后台同步还有 WorkManager 层重试 */
             const val FETCH_ATTEMPTS = 2
             const val FETCH_RETRY_DELAY_MS = 800L
+
+            /** 课表还没建过时给适配器的兜底周数（与 [fetchPreview] 同源，避免两处数字走散） */
+            const val DEFAULT_TOTAL_WEEKS = 20
         }
     }

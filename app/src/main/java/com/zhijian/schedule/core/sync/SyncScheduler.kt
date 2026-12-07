@@ -46,6 +46,29 @@ class SyncScheduler
             WorkManager.getInstance(context).cancelUniqueWork(JwSyncWorker.UNIQUE_DAILY)
         }
 
+        /**
+         * 会话保活巡检：每小时唤醒一次，本地判断，条件满足才发一次只读请求。
+         *
+         * ## 为什么仍然要网络约束
+         * 巡检本身不需要网络，但「需要保活时必然要网络」。没有网络时让它等网络，
+         * 比立刻失败再退避重试更省电，也不会把一次可用的机会耗在无网的时间窗里。
+         */
+        fun enableKeepAlive() {
+            val request =
+                PeriodicWorkRequestBuilder<JwKeepAliveWorker>(1, TimeUnit.HOURS)
+                    .setConstraints(networkConstraints)
+                    .build()
+            WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+                JwKeepAliveWorker.UNIQUE_KEEPALIVE,
+                ExistingPeriodicWorkPolicy.UPDATE,
+                request,
+            )
+        }
+
+        fun disableKeepAlive() {
+            WorkManager.getInstance(context).cancelUniqueWork(JwKeepAliveWorker.UNIQUE_KEEPALIVE)
+        }
+
         /** 打开 App 时距上次成功抓取 > 6h 的兜底刷新 */
         fun runCatchUpIfNeeded(lastSyncTime: Long) {
             val sixHours = 6 * 60 * 60 * 1000L
