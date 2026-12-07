@@ -2,6 +2,7 @@ package com.zhijian.schedule.core.theme
 
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
+import com.zhijian.schedule.core.ui.island.Contrast
 
 /**
  * 一套风格内的完整色彩 Token。
@@ -142,6 +143,13 @@ object ThemeIds {
  *
  * 主题壳（[CourseTheme]）与桌面小组件共用这一条路径：小组件拿不到 CompositionLocal，
  * 以前是直接读 `preset.light/dark`，于是 App 里换了强调色、桌面小组件还停在预设的默认色。
+ *
+ * ## CLASSIC 会整页染色
+ * 改造前这里只替换 `accent` / `onAccent`，`bg` / `surfaceVariant` / `border` 是固定值——
+ * 换强调色时只有按钮和选中态变，页面底色纹丝不动。CLASSIC 现在按 [tintTowardAccent]
+ * 把这三个 token 往强调色的色相上带，页面上「强调色的面积」从几个按钮扩到整页。
+ *
+ * MANGA 不染：它的身份是「平涂印刷色块 + 墨线」压在纸色上，纸染成彩色印刷感就没了。
  */
 fun ThemePreset.colorsFor(
     accentIndex: Int,
@@ -149,11 +157,131 @@ fun ThemePreset.colorsFor(
 ): CourseColors {
     val base = if (isDark) dark else light
     val accent = Accents.resolve(personality, accentIndex)
+    val accentColor = if (isDark) accent.dark else accent.light
+    val onAccentColor = if (isDark) accent.onDark else accent.onLight
+    if (personality != Personality.CLASSIC) {
+        return base.copy(accent = accentColor, onAccent = onAccentColor)
+    }
+    val bg = tintTowardAccent(base.bg, accentColor, TintRole.BG)
+    val surfaceVariant = tintTowardAccent(base.surfaceVariant, accentColor, TintRole.SURFACE_VARIANT)
     return base.copy(
-        accent = if (isDark) accent.dark else accent.light,
-        onAccent = if (isDark) accent.onDark else accent.onLight,
+        bg = bg,
+        surfaceVariant = surfaceVariant,
+        border = tintTowardAccent(base.border, accentColor, TintRole.BORDER),
+        // 染色会把底色推深，textMuted 是第一个掉出 AA 的（暗档基线只有 4.533，余量 0.033）。
+        // 这里按需把它往 text 方向混到刚好达标——达标即停，多混一步次要文字就会抢主文字的权重。
+        textMuted = mutedReadableOn(base.textMuted, base.text, surfaceVariant, bg),
+        accent = accentColor,
+        onAccent = onAccentColor,
     )
 }
+
+/** 次要文字压在染色后的底上必须达到的对比度（WCAG AA 正文门槛） */
+private const val MUTED_MIN_RATIO = 4.5
+
+/** 往 text 方向混的步数：50 步足以在 4.533 → 5.87 的余量区间里精确定位到达标点 */
+private const val MUTED_MIX_STEPS = 50
+
+/**
+ * 把 [muted] 往 [text] 方向混，直到它压在 [under] 与 [underBg] 上都达到 [MUTED_MIN_RATIO]。
+ *
+ * ## 为什么需要它
+ * CLASSIC 暗档的 `textMuted` / `surfaceVariant` 基线只有 4.533——余量 0.033，
+ * 任何染色都会把它推下 AA。降低染色强度救不了（实测 cap 从 0.045 降到 0.025
+ * 最差值始终在 4.43~4.48），因为贴着门槛的是基线本身。
+ *
+ * ## 达标即停
+ * 多混一步就会让次要信息抢走主信息的视觉权重（`Contrast.mixUntil` 的同一纪律）。
+ *
+ * @param under 染色后的 surfaceVariant（卡片底 / 输入框底 / chip 底）
+ * @param underBg 染色后的 bg（页面底）
+ */
+private fun mutedReadableOn(
+    muted: Color,
+    text: Color,
+    under: Color,
+    underBg: Color,
+): Color {
+    if (Contrast.ratio(muted, under) >= MUTED_MIN_RATIO && Contrast.ratio(muted, underBg) >= MUTED_MIN_RATIO) {
+        return muted
+    }
+    repeat(MUTED_MIX_STEPS) { step ->
+        val t = (step + 1) / MUTED_MIX_STEPS.toFloat()
+        val mixed =
+            Color(
+                red = muted.red + (text.red - muted.red) * t,
+                green = muted.green + (text.green - muted.green) * t,
+                blue = muted.blue + (text.blue - muted.blue) * t,
+                alpha = muted.alpha,
+            )
+        if (Contrast.ratio(mixed, under) >= MUTED_MIN_RATIO && Contrast.ratio(mixed, underBg) >= MUTED_MIN_RATIO) {
+            return mixed
+        }
+    }
+    return text
+}
+
+/**
+ * 染色档位：每个 token 能吃多少彩度。
+ *
+ * 数值来自实测（`D:\dev-cache\classic-accent-probe`）：彩度不是越大越好，
+ * 超过 sRGB 在该明度下的色域上限会被降彩度重试夹掉，反而变成不可控的随机值。
+ * `bg` 的明度 0.98 几乎没有彩度空间（目标 0.022 实得 0.008），
+ * 所以页面变色主要靠 [SURFACE_VARIANT] 与 [BORDER] 承载。
+ */
+enum class TintRole(
+    /** 彩度上限 */
+    val chromaCap: Float,
+    /** 色相跟随强度：1 = 完全转到强调色色相 */
+    val hueMix: Float,
+) {
+    /** 页面底：最淡，只能带一点色相 */
+    BG(chromaCap = 0.022f, hueMix = 0.85f),
+
+    /** 卡片底 / 输入框底 / chip 底：页面变色的主要承载者 */
+    SURFACE_VARIANT(chromaCap = 0.045f, hueMix = 0.90f),
+
+    /** 描边 / 分隔线：最浓，因为它要「看得见」但仍不能读成框 */
+    BORDER(chromaCap = 0.075f, hueMix = 0.95f),
+}
+
+/**
+ * 把一个页面 token 往强调色的**色相**上带，明度不动。
+ *
+ * ## 为什么在 OKLCH 里做
+ * 在 sRGB 里线性混合浅底与深强调色，实测色相**根本不会转**（bg 停在原色相 321.9，
+ * 而强调色是 272.3 / 34.8 / 95.7）——浅色底混深色只会被压暗。
+ * 只有在 OKLCH 的色相通道上直接转向，才能让「陶土」真的把页面染暖。
+ *
+ * ## 三个保护
+ * 1. **色相借不到就退回原色**：纯黑 / 纯白强调色的 chroma≈0，没有色相可借，
+ *    此时保持原色相与原彩度（只按 cap 夹一下），不编一个无意义的色相出来。
+ * 2. **彩度有上限**：见 [TintRole]。超限会被 sRGB 色域夹掉，结果不可控。
+ * 3. **出界降彩度重试**：与 [courseTone] 的 `tonal()` 同一策略，保证不出现 0 通道。
+ *
+ * @param base 要染色的 token 原色
+ * @param accent 强调色（当前明暗档）
+ * @param role 这个 token 的染色档位
+ */
+fun tintTowardAccent(
+    base: Color,
+    accent: Color,
+    role: TintRole,
+): Color {
+    val baseLch = OklchSpace.toLch(base)
+    val accentLch = OklchSpace.toLch(accent)
+    // chroma 过低时色相不可靠：纯黑 / 纯白借不到色相，保持原样
+    if (accentLch.chroma < OklchSpace.MIN_RELIABLE_CHROMA) {
+        return OklchSpace.fromLch(baseLch.l, minOf(baseLch.chroma, role.chromaCap), baseLch.hue)
+    }
+    val delta = OklchSpace.shortestHueDelta(baseLch.hue, accentLch.hue)
+    val hue = OklchSpace.normalizeHue(baseLch.hue + delta * role.hueMix)
+    val chroma = minOf(role.chromaCap, baseLch.chroma + (role.chromaCap - baseLch.chroma) * TINT_CHROMA_PULL)
+    return OklchSpace.fromLch(baseLch.l, chroma, hue)
+}
+
+/** 彩度往 cap 靠拢的比例：0.85 = 保留一点原色自己的彩度，避免六个强调色的 token 全部同值 */
+private const val TINT_CHROMA_PULL = 0.85f
 
 /**
  * 网格语言（与主题皮肤正交：任何一套风格都能选任意一种网格画法）。

@@ -208,18 +208,32 @@ class SkinContractTest {
     // ---------- colorsFor：主题壳与桌面小组件共用的路径 ----------
 
     @Test
-    fun `colorsFor 只改强调色不动其余 token`() {
+    fun `colorsFor 不动 surface 与正文色`() {
+        // surface 是卡片面：CLASSIC 靠它与 bg 的色阶差分层，染了层级就没了。
+        // text 是正文色：染了会破对比度。
+        //
+        // bg / surfaceVariant / border 不在这条里：CLASSIC 换强调色时它们要跟着变色相
+        // （整页跟着变，见 ClassicAccentTintTest），MANGA 则保持原样。
         for (preset in ThemePresets.all) {
             for (isDark in listOf(false, true)) {
                 val base = if (isDark) preset.dark else preset.light
                 val resolved = preset.colorsFor(0, isDark)
-                assertEquals(base.bg, resolved.bg)
-                assertEquals(base.surface, resolved.surface)
-                assertEquals(base.surfaceVariant, resolved.surfaceVariant)
-                assertEquals(base.text, resolved.text)
-                assertEquals(base.textMuted, resolved.textMuted)
-                assertEquals(base.border, resolved.border)
+                assertEquals("${preset.id} surface 被改", base.surface, resolved.surface)
+                assertEquals("${preset.id} text 被改", base.text, resolved.text)
             }
+        }
+    }
+
+    @Test
+    fun `MANGA 的 colorsFor 只改强调色`() {
+        // MANGA 的身份是「平涂印刷色块 + 墨线」压在纸色上：纸染成彩色，印刷感就没了。
+        for (isDark in listOf(false, true)) {
+            val base = if (isDark) ThemePresets.manga.dark else ThemePresets.manga.light
+            val resolved = ThemePresets.manga.colorsFor(0, isDark)
+            assertEquals("MANGA bg 被染色 (isDark=$isDark)", base.bg, resolved.bg)
+            assertEquals("MANGA surfaceVariant 被染色 (isDark=$isDark)", base.surfaceVariant, resolved.surfaceVariant)
+            assertEquals("MANGA border 被染色 (isDark=$isDark)", base.border, resolved.border)
+            assertEquals("MANGA textMuted 被改 (isDark=$isDark)", base.textMuted, resolved.textMuted)
         }
     }
 

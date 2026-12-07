@@ -2,10 +2,7 @@ package com.zhijian.schedule.core.theme
 
 import androidx.compose.ui.graphics.Color
 import kotlin.math.PI
-import kotlin.math.atan2
-import kotlin.math.cbrt
 import kotlin.math.cos
-import kotlin.math.hypot
 import kotlin.math.pow
 import kotlin.math.sin
 
@@ -44,8 +41,6 @@ data class CourseTone(
     val shade: Color,
 )
 
-private fun srgbToLinear(c: Float): Float = if (c <= 0.04045f) c / 12.92f else ((c + 0.055f) / 1.055f).pow(2.4f)
-
 private fun linearToSrgb(c: Float): Float {
     val x = c.coerceIn(0f, 1f)
     return if (x <= 0.0031308f) 12.92f * x else 1.055f * x.pow(1f / 2.4f) - 0.055f
@@ -53,19 +48,9 @@ private fun linearToSrgb(c: Float): Float {
 
 /** 源色的 OKLCH 色相与彩度。彩度过低时色相不可靠，返回 null 走中性色。 */
 private fun hueAndChromaOf(color: Color): Pair<Float, Float>? {
-    val r = srgbToLinear(color.red)
-    val g = srgbToLinear(color.green)
-    val b = srgbToLinear(color.blue)
-    val l = cbrt(0.4122214708f * r + 0.5363325363f * g + 0.0514459929f * b)
-    val m = cbrt(0.2119034982f * r + 0.6806995451f * g + 0.1073969566f * b)
-    val s = cbrt(0.0883024619f * r + 0.2817188376f * g + 0.6299787005f * b)
-    val a = 1.9779984951f * l - 2.4285922050f * m + 0.4505937099f * s
-    val bb = 0.0259040371f * l + 0.7827717662f * m - 0.8086757660f * s
-    val chroma = hypot(a, bb)
-    if (chroma < 0.012f) return null
-    var h = atan2(bb, a) * 180f / PI.toFloat()
-    if (h < 0f) h += 360f
-    return h to chroma
+    val lch = OklchSpace.toLch(color)
+    if (lch.chroma < OklchSpace.MIN_RELIABLE_CHROMA) return null
+    return lch.hue to lch.chroma
 }
 
 /** OKLCH → sRGB，超出色域返回 null（由调用方降彩度重试） */
@@ -97,7 +82,13 @@ private fun inSrgbGamut(
     b: Float,
 ): Boolean = listOf(r, g, b).all { it >= -0.002f && it <= 1.002f }
 
-/** 逐步降彩度直到落回 sRGB 色域，保留 L 与 H */
+/**
+ * 逐步降彩度直到落回 sRGB 色域，保留 L 与 H。
+ *
+ * 刻意**不**走 [OklchSpace.fromLch]：那里是 40 步 × 0.94（给页面 token 染色用），
+ * 这里是 16 步 × 0.86——课块的卡面色由 [CourseToneTest] 逐值钉住，
+ * 换一套收敛策略会让八门课的颜色整体偏移，那属于「顺手改了行为」而不是重构。
+ */
 private fun tonal(
     l: Float,
     c: Float,
