@@ -136,15 +136,17 @@ class JwCookieStore
                                 )
                         }
                         val host = JwCookiePlan.hostOfUrl(observedUrl)
+                        // 必须基于已有分组 copy，不能重建：重建会把 lastKeepAliveAttemptAt
+                        // 和将来新增的字段一起重置成默认值，表现为「每轮巡检都当成从没保活过」
+                        val base = existing ?: JwCookieGroup(group = group)
                         val hosts =
                             if (host != null && JwCookiePlan.looksLikeAuthHost(host, group)) {
-                                (existing?.hosts.orEmpty() + host).distinct()
+                                (base.hosts + host).distinct()
                             } else {
-                                existing?.hosts.orEmpty().ifEmpty { listOf(group) }
+                                base.hosts.ifEmpty { listOf(group) }
                             }
                         val updatedGroup =
-                            JwCookieGroup(
-                                group = group,
+                            base.copy(
                                 hosts = hosts,
                                 records = JwCookiePlan.purgeExpired(records, now),
                                 savedAt = now,
@@ -175,6 +177,35 @@ class JwCookieStore
                     }
                 }.getOrNull()
             }
+
+        /**
+         * 记一次保活尝试。
+         *
+         * ## 为什么要写盘
+         * 只放内存的话，进程被杀 + Worker 重排后，明确失败的保活会被每小时重跑一次。
+         * 写进快照后节流跨重启有效。
+         *
+         * 没有快照时**不新建分组**：没有会话就没有保活对象，凭空造一个空分组
+         * 会让触发判断误以为「有快照可用」。
+         *
+         * 失败一律吞掉：保活节流不该影响抓取或保存会话本身。
+         */
+        suspend fun markKeepAliveAttempt(
+            group: String,
+            at: Long = System.currentTimeMillis(),
+        ) {
+            val key = JwCookiePlan.normalizeHost(group)
+            if (key.isEmpty()) return
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    mutex.withLock {
+                        val snapshot = readLocked() ?: return@withLock
+                        val existing = snapshot.groups.firstOrNull { it.group == key } ?: return@withLock
+                        writeLocked(snapshot.withGroup(existing.copy(lastKeepAliveAttemptAt = at)))
+                    }
+                }
+            }
+        }
 
         /** 清空全部快照（换号 / 排障用；当前不挂 UI） */
         suspend fun clear() {

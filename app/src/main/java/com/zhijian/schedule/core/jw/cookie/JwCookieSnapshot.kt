@@ -70,6 +70,14 @@ internal data class JwCookieGroup(
     val hosts: List<String> = emptyList(),
     val records: List<JwCookieRecord> = emptyList(),
     val savedAt: Long = 0L,
+    /**
+     * 上次保活尝试时间，只用于节流。
+     *
+     * 默认 0 让旧快照（没有这个字段）按「从未保活」读取，所以快照版本号不用升。
+     * 落盘而不是只放内存：进程被杀 + Worker 重排后内存值就丢了，
+     * 明确失败的保活会被每小时重跑一次。
+     */
+    val lastKeepAliveAttemptAt: Long = 0L,
 )
 
 /** 落盘的完整快照；[version] 供将来换格式时识别旧文件 */
