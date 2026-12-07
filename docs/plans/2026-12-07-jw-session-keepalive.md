@@ -896,8 +896,8 @@ git commit -m "docs(jw): 保活实施计划与验证记录"
 | --- | --- |
 | 两类巡检都按周期排上 | `dumpsys jobscheduler` 同时列出 `JwSyncWorker`（TIME=+2h59m）与 `JwKeepAliveWorker`（TIME=+58m） |
 | 保活巡检真的会执行 | 执行历史里出现 `START: #JwKeepAliveWorker` → `STOP: app called jobFinished`，每次 20-30ms |
-| 无快照时不发请求 | 快照未生成期间巡检照常执行，mock 课表请求计数不变 |
-| 刚抓取后不重复请求 | 抓取后冷启动，巡检执行，mock 计数仍为 1（仅手动抓取那次） |
+| 无快照时不发请求 | 快照未生成期间巡检照常执行；当时用临时计数端点观察，课表请求数未增加（该端点已随 mock 还原一并撤回） |
+| 刚抓取后不重复请求 | 抓取后冷启动，巡检执行；当时临时计数显示仍为 1（仅手动抓取那次），该端点已撤回 |
 | 快照确实落盘 | 抓取成功后 `/data/data/.../no_backup/jw-cookies.bin` 生成 512 字节 |
 | 开关与排程联动 | 打开「每日自动同步」后两个 job 同时出现 |
 
@@ -915,12 +915,13 @@ git commit -m "docs(jw): 保活实施计划与验证记录"
 **HyperOS 限制：** `cmd jobscheduler run -f <pkg> <jobId>` 被系统拒绝（`Could not find job`），
 无法手动强制触发 Worker，所以真机验证只能依赖自然排程。
 
-### mock 工具的改动（测试夹具，不改 App 行为）
+### mock 工具：验证期间的临时改动已撤回
 
-`tools/mock-jw/server.mjs`：
+验证过程中曾在 `tools/mock-jw/server.mjs` 临时加过两样东西（课表接口下发带 `Max-Age`
+的持久 Cookie、`/mock-stats` 请求计数端点），用来观察「保活有没有真的发请求」。
 
-- 课表接口 `/jwglxt/kbcx/xskbcx_cxXsKb.html` 增加持久 Cookie 下发，
-  `Max-Age` 由环境变量 `MOCK_COOKIE_MAX_AGE` 控制（默认 86400 秒），
-  用来让快照有到期时间，覆盖「持久 Cookie 走窗口口径」的分支。
-- 新增 `/mock-stats` 端点返回课表请求计数，并在每次课表请求时打印时间戳：
-  保活验证靠它判断「到底有没有真的发请求」，App 侧按设计不记这类日志。
+按用户要求，**这些改动已全部撤回**，`tools/mock-jw/server.mjs` 恢复原样：
+mock 仍然只下发无过期时间的会话 Cookie，也不提供请求计数端点。
+
+因此上面「未验证项」的缺口保持不变——本轮真机没有观察到「条件满足时发出保活请求」，
+该分支目前只有单测覆盖。若今后要补这条真机验证，需要另行授权修改 mock（或换用真实学校环境）。
