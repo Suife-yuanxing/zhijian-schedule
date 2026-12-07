@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
@@ -24,8 +25,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zhijian.schedule.core.theme.LocalCourseColors
+import com.zhijian.schedule.core.theme.LocalPersonality
+import com.zhijian.schedule.core.theme.Personality
 import com.zhijian.schedule.core.ui.HolidayColors
 import com.zhijian.schedule.core.ui.pressScale
+import com.zhijian.schedule.core.ui.skin.rememberInkColor
+import com.zhijian.schedule.core.ui.skin.todayRingIsSquare
 import com.zhijian.schedule.core.util.TimeUtils
 import com.zhijian.schedule.feature.schedule.ScheduleUiState
 
@@ -80,11 +85,26 @@ fun WeekHeader(
                     fontSize = 11.sp,
                     fontWeight = if (isToday) FontWeight.SemiBold else FontWeight.Normal,
                 )
-                // 今天用一圈 accent 环标记日期，环不承载文字，不必满足文字对比要求
+                // 今天用一圈 accent 环标记日期，环不承载文字，不必满足文字对比要求。
+                // MANGA 下改成近直角墨线圈：与课块的形状语言一致（漫画里没有正圆标记）。
+                val personality = LocalPersonality.current
+                val square = todayRingIsSquare(personality)
+                val ringModifier =
+                    if (!isToday) {
+                        Modifier
+                    } else if (square) {
+                        Modifier.border(
+                            Personality.MANGA.skin.strokeDp.dp,
+                            rememberInkColor(),
+                            RoundedCornerShape(personality.skin.blockRadiusDp.dp),
+                        )
+                    } else {
+                        Modifier.border(1.2.dp, colors.accent, CircleShape)
+                    }
                 Box(
                     Modifier
                         .padding(top = 2.dp)
-                        .then(if (isToday) Modifier.border(1.2.dp, colors.accent, CircleShape) else Modifier)
+                        .then(ringModifier)
                         .padding(horizontal = 5.dp, vertical = 1.dp),
                 ) {
                     Text(

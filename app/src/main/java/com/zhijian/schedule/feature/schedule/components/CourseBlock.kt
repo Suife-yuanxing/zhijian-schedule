@@ -34,7 +34,7 @@ import com.zhijian.schedule.core.theme.courseTone
 import com.zhijian.schedule.core.ui.Motion
 import com.zhijian.schedule.core.ui.cascadeIn
 import com.zhijian.schedule.core.ui.rememberTapHaptic
-import com.zhijian.schedule.core.ui.skin.rememberInkColor
+import com.zhijian.schedule.core.ui.skin.skinBlock
 import com.zhijian.schedule.core.util.WeekMask
 
 /**
@@ -76,7 +76,6 @@ fun CourseBlock(
         }
     val shape = RoundedCornerShape(preset.radius.blockDp.dp)
     val manga = LocalPersonality.current == Personality.MANGA
-    val ink = rememberInkColor()
     val span = (course.endSection - course.startSection + 1).coerceAtLeast(1)
     val pressSource = remember { MutableInteractionSource() }
     val pressed by pressSource.collectIsPressedAsState()
@@ -107,7 +106,20 @@ fun CourseBlock(
             modifier
                 .zIndex(if (selected) 1f else 0f)
                 .cascadeIn(entranceDelayMs)
-                .graphicsLayer {
+                // 皮肤层在 clip 之前画硬投影（投影要落在课块外），所以 skinBlock 必须排在
+                // graphicsLayer 的 clip 之前——先 clip 再画，2dp 投影会被整块裁掉。
+                .then(
+                    if (manga) {
+                        Modifier.skinBlock(
+                            shape = shape,
+                            color = lerp(tone.container, tone.line, 0.45f * ring),
+                            // 选中时墨线加粗一档：与「弹起 + 容器加深」一起构成选中信号
+                            strokeExtraDp = 1f * ring,
+                        )
+                    } else {
+                        Modifier
+                    },
+                ).graphicsLayer {
                     val scale = press * (1f + 0.045f * lift)
                     scaleX = scale
                     scaleY = scale
@@ -115,14 +127,8 @@ fun CourseBlock(
                     clip = true
                 }.let { base ->
                     if (manga) {
-                        // MANGA：课块是一格平涂色块，墨线勾边；选中时墨线加粗
+                        // MANGA 的底色 / 墨线 / 投影 / 网点已由 skinBlock 画完
                         base
-                            .background(lerp(tone.container, tone.line, 0.45f * ring))
-                            .border(
-                                Personality.MANGA.skin.strokeDp.dp + 1.dp * ring,
-                                ink,
-                                shape,
-                            )
                     } else {
                         base
                             .background(lerp(tone.container, tone.line, 0.45f * ring))

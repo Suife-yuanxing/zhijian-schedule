@@ -37,10 +37,14 @@ import com.zhijian.schedule.core.data.db.SectionTimeEntity
 import com.zhijian.schedule.core.theme.GridStyles
 import com.zhijian.schedule.core.theme.LocalCourseColors
 import com.zhijian.schedule.core.theme.LocalCoursePreset
+import com.zhijian.schedule.core.theme.LocalPersonality
 import com.zhijian.schedule.core.ui.SeedShape
+import com.zhijian.schedule.core.ui.skin.bandLabelIsTag
+import com.zhijian.schedule.core.ui.skin.gridRuleFor
+import com.zhijian.schedule.core.ui.skin.rememberInkColor
 import com.zhijian.schedule.feature.schedule.ScheduleUiState
 
-/** 时段标题：编辑式是「上午 ——— 08:20 – 11:45」，色块制是一条浅底纹条 */
+/** 时段标题：MANGA 是反白标签，编辑式是「上午 ——— 08:20 – 11:45」，色块制是一条浅底纹条 */
 @Composable
 internal fun BandHeader(
     band: GridBand,
@@ -49,6 +53,51 @@ internal fun BandHeader(
 ) {
     val colors = LocalCourseColors.current
     val guide = lerp(colors.border, colors.text, 0.18f)
+    val personality = LocalPersonality.current
+    if (bandLabelIsTag(personality)) {
+        // MANGA：分镜的段落名是一枚色块标签，不是「文字 + 一条线」。
+        // 底色取墨线色（与课块墨线同源），字取纸色——反白读作「标签」而不是「按钮」。
+        //
+        // 标签必须留在时间轴宽度之内：它和下面「第几节 / 起止时间」共用同一列，
+        // 墨块一旦比时间轴宽就会盖住节次数字（实测 60dp 时间轴放 2 字标签刚好）。
+        val ink = rememberInkColor()
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .height(metrics.bandHeadHeight)
+                .padding(end = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            // 标签与下面「第几节」的数字同宽同居中：两者共用时间轴这一列，
+            // 左对齐会让墨块贴到屏幕边缘、与节次数字错开（实测很难看）。
+            Box(
+                Modifier.width(metrics.timeAxisWidth),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = band.label,
+                    color = colors.bg,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    modifier =
+                        Modifier
+                            .background(ink, RoundedCornerShape(personality.skin.blockRadiusDp.dp))
+                            .padding(horizontal = 5.dp, vertical = 2.dp),
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            Box(
+                Modifier
+                    .weight(1f)
+                    .height(1.dp)
+                    .background(guide.copy(alpha = 0.6f)),
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(text = band.timeRange, color = microText(colors), fontSize = 9.sp)
+        }
+        return
+    }
     if (style == GridStyles.BLOCK) {
         // 底纹条要「看得见但不抢戏」：surfaceVariant 对纸本底色的对比只有 1.06:1，往 ink 掺 6%
         // 正好落到 1.2:1 左右，和编辑式的 hairline 同一量级
@@ -175,7 +224,13 @@ internal fun BandBody(
     val metrics = scene.metrics
     val colors = LocalCourseColors.current
     val density = LocalDensity.current
-    val guide = lerp(colors.border, colors.text, 0.18f)
+    // 格线画法跟着皮肤走：MANGA 是分镜墨线格，CLASSIC 是发丝线。
+    // alpha 与线宽都来自皮肤层（gridRuleFor），不在这里各写一份——两处漂移会让
+    // 「投影有错版、格线还是发丝线」这种半成品状态悄悄回来。
+    val rule = gridRuleFor(LocalPersonality.current)
+    val ink = rememberInkColor()
+    val lineColor = if (rule.usesInk) ink else lerp(colors.border, colors.text, 0.18f)
+    val lineWidthPx = with(density) { rule.widthDp.dp.toPx() }
     val sectionPx = with(density) { metrics.sectionHeight.toPx() }
     // 空课块种子的角半径：与真实课块同一个 token，扩散起手那几帧的四角才对得上
     val blockDp = LocalCoursePreset.current.radius.blockDp
@@ -202,24 +257,24 @@ internal fun BandBody(
                     .drawBehind {
                         // 列分隔：旧实现用的是 1.23:1 的 border，等于没画
                         drawLine(
-                            guide.copy(alpha = 0.35f),
+                            lineColor.copy(alpha = rule.alpha),
                             androidx.compose.ui.geometry
-                                .Offset(size.width - 0.5f, 0f),
+                                .Offset(size.width - lineWidthPx / 2f, 0f),
                             androidx.compose.ui.geometry
-                                .Offset(size.width - 0.5f, size.height),
-                            strokeWidth = 1f,
+                                .Offset(size.width - lineWidthPx / 2f, size.height),
+                            strokeWidth = lineWidthPx,
                         )
-                        // 段内「大节分界」hairline；色块制不画线，用底纹条分层
+                        // 段内「大节分界」；色块制不画线，用底纹条分层
                         if (style != GridStyles.BLOCK) {
                             boundaries.forEach { index ->
                                 val y = index * sectionPx
                                 drawLine(
-                                    guide.copy(alpha = 0.55f),
+                                    lineColor.copy(alpha = rule.alpha),
                                     androidx.compose.ui.geometry
                                         .Offset(0f, y),
                                     androidx.compose.ui.geometry
                                         .Offset(size.width, y),
-                                    strokeWidth = 1f,
+                                    strokeWidth = lineWidthPx,
                                 )
                             }
                         }

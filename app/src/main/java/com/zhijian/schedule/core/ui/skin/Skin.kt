@@ -114,6 +114,46 @@ fun Modifier.skinCard(
     tone: CardTone = CardTone.SURFACE,
 ): Modifier = skinCard(RoundedCornerShape(radiusDp), color, tone)
 
+/**
+ * 课块的皮肤画法：墨线勾边 + 小一档的硬投影 + 网点。
+ *
+ * ## 为什么不用 [skinCard]
+ * 课表是全 App 唯一的密集数据面（每列 63dp、每节 46dp），卡片那套 4dp 投影搬过来
+ * 会把相邻课块整个吃掉。这里用 [blockShadowDpFor] 的小一档（MANGA 2dp / CLASSIC 0），
+ * 其余（墨线粗细、网点、投影色）与卡片同源——两套画法共用 [drawHardShadow] / [drawHalftone]，
+ * 改皮肤参数时不会各漂各的。
+ *
+ * ## 调用点必须把它放在 clip 之前
+ * 与 [skinCard] 同一条规矩：投影要落在课块外面，先 clip 会被裁掉。
+ * 课块在 [com.zhijian.schedule.feature.schedule.components.CourseBlock] 里是先 `graphicsLayer { clip = true }`
+ * 再画背景，所以本函数返回的 Modifier 要接在 `graphicsLayer` **之前**。
+ *
+ * @param shape 课块圆角（必须与调用点的 clip 一致）
+ * @param color 课块底色（已含选中态的加深）
+ * @param strokeExtraDp 选中时额外加粗的墨线（dp）
+ */
+@Composable
+fun Modifier.skinBlock(
+    shape: RoundedCornerShape,
+    color: Color,
+    strokeExtraDp: Float = 0f,
+): Modifier {
+    val personality = LocalPersonality.current
+    val skin = personality.skin
+    val ink = rememberInkColor()
+    val shadow = rememberShadowColor()
+    val shadowDp = blockShadowDpFor(personality)
+    val stroke = skin.strokeDp + strokeExtraDp
+    return this
+        .drawBehind {
+            if (shadowDp > 0f) {
+                drawHardShadow(shape, shadow, shadowDp.dp.toPx())
+            }
+        }.background(color, shape)
+        .then(if (skin.halftone) Modifier.drawBehind { drawHalftone(ink) } else Modifier)
+        .border(stroke.dp, ink, shape)
+}
+
 /** 描边粗细：焦点卡比普通卡更粗一档，内嵌块比普通卡更细一档，动作面恒定取基础值 */
 private fun strokeWidthFor(
     base: Float,
@@ -209,3 +249,69 @@ private val HALFTONE_RADIUS = 0.7.dp
 
 /** 网点浓度：0.07 —— 只改「纸感」，不改文字对比度 */
 private const val HALFTONE_ALPHA = 0.07f
+
+// ---------- 课表页的分镜画法 ----------
+//
+// 课表是全 App 唯一「密集数据面」：每列只有 63dp、每节 46dp。卡片那套 4dp 投影搬过来
+// 会把相邻课块整个吃掉，所以这里单独定一档。参数放在皮肤层而不是散在组件里，
+// 是为了让「投影 / 格线 / 标签」三样一起被 MangaPanelSpecTest 钉住——
+// 只改其中一个，页面会读成半成品（课块有影子但格线还是发丝线，影子就失去错版的参照物）。
+
+/**
+ * 课块硬投影的偏移（dp）。
+ *
+ * MANGA 恒定 2dp：比卡片的 4dp 小一档，正好是「错版」而不是「两块错开的板」。
+ * 网格 63dp 的列宽吃不下 4dp——相邻课块的影子会压到下一块的左上角 2dp，
+ * 那正是漫画印刷错版的效果，但超过 2dp 就开始吃字。
+ *
+ * CLASSIC 恒定 0：它靠色阶分层，出现硬投影就背叛了自己的身份。
+ */
+fun blockShadowDpFor(personality: Personality): Float =
+    when (personality) {
+        Personality.MANGA -> BLOCK_SHADOW_DP
+        Personality.CLASSIC -> 0f
+    }
+
+/** 网格分镜格线的一组画法参数。 */
+data class GridRule(
+    /** 线宽（dp） */
+    val widthDp: Float,
+    /** 不透明度：压得住 63dp 的列，再高课块就看不见了 */
+    val alpha: Float,
+    /** true = 用墨线色；false = 用 border 系的发丝线 */
+    val usesInk: Boolean,
+)
+
+/**
+ * 网格线的画法。
+ *
+ * MANGA 是**分镜格线**：墨线色 + 2dp，但 alpha 压到 0.14——
+ * 纯墨线会把 63dp 的列画成一片黑，课块反而成了配角。
+ * 0.14 是实测出来的：0.22 时竖线把列切得像铁栏，课块之间读作「被隔开」而不是「分镜格」。
+ *
+ * CLASSIC 保持发丝线（1dp + 0.35），它本来就不靠线分层。
+ */
+fun gridRuleFor(personality: Personality): GridRule =
+    when (personality) {
+        Personality.MANGA -> GridRule(widthDp = 2f, alpha = 0.14f, usesInk = true)
+        Personality.CLASSIC -> GridRule(widthDp = 1f, alpha = 0.35f, usesInk = false)
+    }
+
+/**
+ * 时段标题（上午 / 下午 / 晚上）是否做成反白标签。
+ *
+ * MANGA 做：墨线框 + 墨底 + 纸色字。漫画里分镜的段落名是一个色块标签，
+ * 不是「文字 + 一条线」。CLASSIC 保持「文字 + 细线」。
+ */
+fun bandLabelIsTag(personality: Personality): Boolean = personality == Personality.MANGA
+
+/**
+ * 表头「今天」的圈是否取近直角。
+ *
+ * MANGA 取课块圆角（3dp，近直角）：与课块的形状语言一致。
+ * CLASSIC 保持正圆。
+ */
+fun todayRingIsSquare(personality: Personality): Boolean = personality == Personality.MANGA
+
+/** 课块硬投影偏移：2dp —— 见 [blockShadowDpFor] */
+private const val BLOCK_SHADOW_DP = 2f
