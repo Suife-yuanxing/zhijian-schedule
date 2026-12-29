@@ -112,12 +112,17 @@ class ImporterViewModel
             qrShare = null
             state = ImportUiState.QrShare
             viewModelScope.launch {
+                val timetable = repository.activeTimetable.first()
                 val courses = repository.activeCourses.first()
-                if (courses.isEmpty()) {
+                if (timetable == null || courses.isEmpty()) {
                     qrShare = QrShareState(message = "当前课表还没有课程，先导入或添加课程再分享")
                     return@launch
                 }
-                val payload = withContext(Dispatchers.Default) { QrPayload.encode(courses) }
+                val sections = repository.activeSections.first()
+                val payload =
+                    withContext(Dispatchers.Default) {
+                        QrPayload.encode(timetable, sections, courses)
+                    }
                 if (payload.size > QrPayload.MAX_QR_BYTES) {
                     qrShare =
                         QrShareState(
@@ -310,6 +315,7 @@ class ImporterViewModel
                     result.drafts,
                     source,
                     sectionTimes = result.sectionTimes,
+                    meta = result.meta,
                 )
             state = ImportUiState.Preview(preview)
         }

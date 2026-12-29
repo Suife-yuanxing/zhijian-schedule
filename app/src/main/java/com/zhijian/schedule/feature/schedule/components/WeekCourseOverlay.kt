@@ -92,6 +92,15 @@ internal class CourseScene(
     val playEntrance: Boolean,
 )
 
+/** 某天某门课在列内的横向位置；不重叠时就是原来的整列 */
+private data class PlacedCourse(
+    val colIndex: Int,
+    val course: CourseEntity,
+    val lane: CourseLane,
+    val isTodayColumn: Boolean,
+    val selected: Boolean,
+)
+
 /** 所有课块：按绝对坐标铺在网格之上，跨时段也不会被裁 */
 @Composable
 internal fun CourseOverlay(
@@ -107,21 +116,30 @@ internal fun CourseOverlay(
     // 入场序列：阅读顺序（先上后下，同一节内周一→周日），逐块延迟 = 序号 × 节拍。
     // 旧实现是「每列 +26ms、每行 +30ms」——延迟由坐标算出来，同一行/同一列的块几乎同时
     // 起播，一屏十来个块全挤在 340ms 里起完，读起来是一整片涌上来，不是逐个。
-    val cells =
-        scene.visibleDays
-            .flatMapIndexed { colIndex, day -> scene.ui.coursesAt(scene.week, day).map { Triple(colIndex, day, it) } }
-            .sortedWith(compareBy({ it.third.startSection }, { it.first }))
+    val cells = mutableListOf<PlacedCourse>()
+    scene.visibleDays.forEachIndexed { colIndex, day ->
+        val dayCourses = scene.ui.coursesAt(scene.week, day)
+        val lanes = CourseOverlapPlan.assign(dayCourses.map { it.startSection to it.endSection })
+        dayCourses.forEachIndexed { index, course ->
+            cells +=
+                PlacedCourse(
+                    colIndex = colIndex,
+                    course = course,
+                    lane = lanes[index],
+                    isTodayColumn = scene.ui.dateOf(scene.week, day) == todayDate,
+                    selected = course.id == selectedCourseId,
+                )
+        }
+    }
+    cells.sortWith(compareBy({ it.course.startSection }, { it.colIndex }, { it.lane.index }))
     val step = entranceStepMs(cells.size)
 
-    cells.forEachIndexed { index, (colIndex, day, course) ->
+    cells.forEachIndexed { index, placed ->
         CourseCell(
             scene = scene,
-            course = course,
-            colIndex = colIndex,
-            isTodayColumn = scene.ui.dateOf(scene.week, day) == todayDate,
-            selected = course.id == selectedCourseId,
+            placed = placed,
             entranceDelayMs = index * step,
-            onClick = { seed -> onCourseClick(course, seed) },
+            onClick = { seed -> onCourseClick(placed.course, seed) },
         )
     }
 }
@@ -137,15 +155,13 @@ internal fun CourseOverlay(
 @Composable
 private fun CourseCell(
     scene: CourseScene,
-    course: CourseEntity,
-    colIndex: Int,
-    isTodayColumn: Boolean,
-    selected: Boolean,
+    placed: PlacedCourse,
     /** 这一块在入场序列里的起播延迟（序号 × 节拍，见 entranceStepMs；< 0 关闭级联） */
     entranceDelayMs: Long,
     /** 点击时上抛本块的扩散种子（见 docs/specs/2026-11-07-edit-reveal-design.md） */
     onClick: (SeedShape) -> Unit,
 ) {
+    val course = placed.course
     val sections = scene.ui.sections
     val layout = scene.layout
     val metrics = layout.metrics
@@ -157,7 +173,7 @@ private fun CourseCell(
 
     // 只有今天这一列读时钟：正在上的课，块底显示「剩 X 分」
     val remainingMin =
-        if (isTodayColumn) {
+        if (placed.isTodayColumn) {
             remainingMinutes(
                 now = scene.clock.value,
                 start = TimeUtils.parseTime(sections[startIndex - 1].startTime),
@@ -172,13 +188,18 @@ private fun CourseCell(
     // 跳过扩散直接导航（与空课块路径同一条规则）。
     val blockDp = preset.radius.blockDp
     val blockCornerPx = with(LocalDensity.current) { blockDp.dp.toPx() }
+    val laneCount = placed.lane.count.coerceAtLeast(1)
+    val laneWidth = (scene.dayWidth - 2.dp) / laneCount.toFloat()
+    val laneGap = if (laneCount > 1) 1.dp else 0.dp
     var cellBounds by remember { mutableStateOf(Rect.Zero) }
     Box(
         Modifier
             .offset(
-                x = metrics.timeAxisWidth + scene.dayWidth * colIndex + 1.dp,
+                x =
+                    metrics.timeAxisWidth + scene.dayWidth * placed.colIndex + 1.dp +
+                        laneWidth * placed.lane.index.toFloat(),
                 y = layout.sectionTop(startIndex - 1) + 1.5.dp,
-            ).width(scene.dayWidth - 2.dp)
+            ).width(laneWidth - laneGap)
             .height(metrics.sectionHeight * span - 3.dp)
             .onGloballyPositioned { cellBounds = it.boundsInRoot() },
     ) {
@@ -187,7 +208,7 @@ private fun CourseCell(
             preset = preset,
             isDark = isDark,
             modifier = Modifier.fillMaxSize(),
-            selected = selected,
+            selected = placed.selected,
             // 逐个入场：延迟由序列序号给出（见 CourseOverlay）。
             // 只有本次进程第一次进入课表才播（playEntrance）；之后切回直接落位——
             // 否则每切一次 tab 整屏课块都要从 alpha=0 按阅读顺序重长一遍，读起来像刷新。

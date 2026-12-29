@@ -14,6 +14,7 @@ import com.zhijian.schedule.core.model.ImportChange
 import com.zhijian.schedule.core.model.ImportChangeKind
 import com.zhijian.schedule.core.model.ImportPreview
 import com.zhijian.schedule.core.model.ImportSource
+import com.zhijian.schedule.core.model.LEGACY_QR_HINT
 import com.zhijian.schedule.core.util.AdjacentCourseMerge
 import com.zhijian.schedule.core.util.WeekMask
 import kotlinx.coroutines.flow.first
@@ -93,8 +94,10 @@ internal class TimetableImportService(
         val reused = resolved != null && meta != null && meta.startDate.isBlank() && resolved.startDate.isNotBlank()
         val infoHint =
             when {
+                resolved != null && (source == ImportSource.JW || source == ImportSource.QR) ->
+                    metaHint(tableId, resolved, reused)
+                source == ImportSource.QR -> LEGACY_QR_HINT
                 source != ImportSource.JW -> null
-                resolved != null -> metaHint(tableId, resolved, reused)
                 else -> auditInfo(tableId)
             }
         return ImportPreview(source, changes, warning, sectionTimes, resolved, infoHint)
@@ -120,7 +123,7 @@ internal class TimetableImportService(
                 after = planned.toLocalMeta(),
             )
         val missing = TimetableMetaHint.missingHint(meta)
-        val sync = if (parts.isEmpty()) "" else "课表信息将随抓取同步：" + parts.joinToString("，")
+        val sync = if (parts.isEmpty()) "" else "课表信息将同步：" + parts.joinToString("，")
         // 记忆补上来的日期要说清来源：用户看到「第 1 周 2026-08-31」会自动以为这是
         // 教务给的，而它其实是上次自己填的——万一学校换过校历，这条提示是他唯一的线索
         val reused = if (reusedFromMemory) "开学日期沿用「" + meta.semester + "」记住的值" else null

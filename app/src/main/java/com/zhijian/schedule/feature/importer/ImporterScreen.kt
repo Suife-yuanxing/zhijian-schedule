@@ -171,6 +171,7 @@ fun ImporterScreen(
                             onConfirm = { viewModel.apply() },
                             onCancel = { viewModel.reset() },
                             sectionHint = s.preview.sectionHint(),
+                            infoHint = s.preview.infoHint,
                         )
                     is ImportUiState.Done -> DoneContent(s.summary, onBack)
                     is ImportUiState.Error -> ErrorContent(s.message, onRetry = { viewModel.reset() })

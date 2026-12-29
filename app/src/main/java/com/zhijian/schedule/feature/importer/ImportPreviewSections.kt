@@ -42,6 +42,7 @@ internal fun PreviewContent(
     onConfirm: () -> Unit,
     onCancel: () -> Unit,
     sectionHint: String? = null,
+    infoHint: String? = null,
 ) {
     val colors = LocalCourseColors.current
     Column(Modifier.fillMaxSize()) {
@@ -64,6 +65,14 @@ internal fun PreviewContent(
             Text(
                 text = sectionHint,
                 color = colors.accent,
+                fontSize = 12.sp,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp),
+            )
+        }
+        if (infoHint != null) {
+            Text(
+                text = infoHint,
+                color = colors.textMuted,
                 fontSize = 12.sp,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp),
             )

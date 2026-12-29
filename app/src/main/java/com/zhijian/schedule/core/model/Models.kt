@@ -49,6 +49,10 @@ enum class ImportSource(
 
 public enum class ImportChangeKind { ADDED, CHANGED, REMOVED, UNCHANGED }
 
+/** 旧版二维码只传课程、不带学期与作息时给用户看的说明 */
+const val LEGACY_QR_HINT =
+    "这份分享码来自旧版本，不含学期与作息信息，已沿用本机课表信息；请对方升级后重新生成"
+
 data class ImportChange(
     val kind: ImportChangeKind,
     val name: String,
