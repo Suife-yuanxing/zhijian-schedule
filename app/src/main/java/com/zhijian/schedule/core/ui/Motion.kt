@@ -90,6 +90,17 @@ object Motion {
     const val DUR_REVEAL_BACK = 340
 
     /**
+     * 今日页编辑入口的**色点扩散**正向时长，缓动仍是 [EaseRevealAccelerate]。
+     *
+     * 原点只有课程行左侧那颗 10dp 色点，比整屏矩形扩散更轻、铺满更快，所以单独收紧到
+     * 340ms：沿用 400ms 会让「点下去立刻有回应」显得拖；返回同样用镜像的 300ms。
+     */
+    const val DUR_REVEAL_DOT = 340
+
+    /** 今日页色点扩散的反向收回（编辑页收进课程色点），缓动 [EaseRevealDecelerate] */
+    const val DUR_REVEAL_DOT_BACK = 300
+
+    /**
      * **换主题**的扩散时长。
      *
      * 450 是给 [EaseRevealAccelerate] 的时长补偿：加速型的行程「后重前轻」，半径走到 77.9%

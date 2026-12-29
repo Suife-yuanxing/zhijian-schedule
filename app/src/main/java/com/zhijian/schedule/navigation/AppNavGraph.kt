@@ -14,6 +14,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.navigation
 import com.zhijian.schedule.core.theme.LocalCourseColors
+import com.zhijian.schedule.core.ui.InkDotSeed
 import com.zhijian.schedule.core.ui.SeedShape
 import com.zhijian.schedule.feature.courseeditor.CourseEditorScreen
 import com.zhijian.schedule.feature.exam.ExamScreen
@@ -70,6 +71,21 @@ internal fun AppNavHost(
             if (!started) navController.navigate(route)
         }
     }
+    // 今日页编辑入口：专属的「色点晕开」圆形扩散，种子是课程行左侧色点的实测圆
+    // （圆心 + 半径 + 课程墨色），不再拿整张横向课卡做圆角矩形外扩。
+    val navigateTodayEditor: (String, InkDotSeed?) -> Unit = { route, dot ->
+        val usable = dot?.takeIf { it.radius > 0f && it.center.x.isFinite() && it.center.y.isFinite() }
+        state.dotOrigin = usable
+        if (usable == null) {
+            navController.navigate(route)
+        } else {
+            val started =
+                state.reveal.requestNavigation(usable, colors.bg) {
+                    navController.navigate(route)
+                }
+            if (!started) navController.navigate(route)
+        }
+    }
     NavHost(
         navController = navController,
         startDestination = Routes.SCHEDULE_TAB,
@@ -88,11 +104,17 @@ internal fun AppNavHost(
         ) {
             composable(
                 route = Routes.TODAY,
-                enterTransition = { rootPageEnter(initialState, targetState) },
+                // 反向扩散回到今日：今日页是被露出的一页，不能自己再滑入/淡入。
+                // 它与 SCHEDULE 一样必须由扩散接管这一程，否则 live 今日页会在旧帧下面自己动，
+                // 编辑页退出又没有转场（None），观感就像收回动画没播、最后硬切一下。
+                enterTransition = {
+                    rootPageEnter(initialState, targetState, state.reveal.navigating)
+                },
                 exitTransition = {
                     // 圆形扩散接管了这一程：旧页静止不动，由浮层的旧帧顶住圆外
                     rootPageExit(targetState, state.reveal.navigating)
                 },
+                popEnterTransition = { rootTabGraphPopEnter(state.reveal.navigating, initialState) },
             ) {
                 Box(
                     Modifier
@@ -106,8 +128,8 @@ internal fun AppNavHost(
                         // Activity 重建）一律 false → 首帧直接落位。见 RootEntrancePolicy。
                         playEntrance = state.entrance.shouldPlay(Routes.TODAY),
                         onEntranceShown = { state.entrance.markPlayed() },
-                        onEditCourse = { id, seed ->
-                            navigateEditor(Routes.todayEditor(courseId = id), seed)
+                        onEditCourse = { id, dot ->
+                            navigateTodayEditor(Routes.todayEditor(courseId = id), dot)
                         },
                         onOpenExams = {
                             // 直达考试页：先切 tab 再 push。切 tab 不播入场（闸门在宿主），
@@ -127,13 +149,13 @@ internal fun AppNavHost(
                 popEnterTransition = { popEnter },
                 popExitTransition = { if (state.reveal.navigating) ExitTransition.None else popExit },
             ) {
-                // 与 SCHEDULE_EDITOR 同一条返回语言：反向圆形收回进被点的课卡。
+                // 与 SCHEDULE_EDITOR 同一条返回语言：反向圆形收回进被点的课程色点。
                 // 今日页没有加号，也就没有 ×→+ 的复位信号要发。
                 val leave: () -> Unit = {
-                    val seed = state.seedOrigin
+                    val dot = state.dotOrigin
                     val started =
-                        seed != null &&
-                            state.reveal.requestNavigationBack(seed, colors.bg) {
+                        dot != null &&
+                            state.reveal.requestNavigationBack(dot, colors.bg) {
                                 navController.popBackStack()
                             }
                     if (!started) navController.popBackStack()

@@ -141,26 +141,8 @@ fun RevealHost(
                 content()
             }
 
-            // 正向：被点控件（加号方块）盖在裁剪层之上，全程可见，铺满后缩小离场。
-            // 反向不放：那一程方块本来就还在课表页里活着，不需要副本。
-            val seed = state.seed
-            if (active != null && !active.reverse && seed?.badge != null) {
-                SeedOverlay(state = state, active = active, seed = seed)
-            }
-
-            // 反向：被收走的那一页（旧帧）盖在最上层，被一个缩回被点控件的轮廓裁掉。
-            //
-            // 这里**不做整块缩放、也不做淡出**（只有最后一下化掉），就是正向的严格镜像。
-            // 曾经试过再叠一层 zoom + fade 来「加强存在感」，结果是三重运动互相打架：
-            // 圆被缩一遍、图又被缩一遍，剩下的那块既不在按钮中心、边界也不是圆。
-            // 镜像本身就是最清楚的语义，加强只能靠时长与缓动，不能靠叠运动。
-            //
-            // 轮廓外**不铺任何底图**：浮层下面那层实时内容就是背景。上一版在 pop 之后另抓一张
-            // 「上一页整屏位图」盖上来，那张图抓完即定格，而课表返回时会重播逐块入场，
-            // 于是整段收回盖着的都是「半空的课表」，动画一结束撤掉浮层就硬切一下。
-            if (active != null && active.reverse) {
-                ReverseOldFrame(active = active, state = state)
-            }
+            // 覆盖层：方块副本（正向）、反向旧帧、今日页墨环；按当前形状与方向挑着画
+            RevealOverlays(state = state, active = active)
         }
 
         if (active != null) {
@@ -180,6 +162,41 @@ fun RevealHost(
             }
             RevealDriver(state, active)
         }
+    }
+}
+
+/**
+ * 扩散浮层的内容层之上的全部覆盖物：
+ * - 正向带徽章的种子：方块副本全程可见，铺满后离场；
+ * - 反向：被收走的那一页（旧帧）盖在最上层，被缩回被点控件的轮廓裁掉。
+ *
+ * ## 反向为什么只收边界、不再叠 zoom + fade
+ * 曾经试过再叠一层 zoom + fade 来「加强存在感」，结果是三重运动互相打架：
+ * 圆被缩一遍、图又被缩一遍，剩下的那块既不在按钮中心、边界也不是圆。
+ * 镜像本身就是最清楚的语义，加强只能靠时长与缓动，不能靠叠运动。
+ *
+ * ## 轮廓外为什么不铺任何底图
+ * 浮层下面那层实时内容就是背景。上一版在 pop 之后另抓一张「上一页整屏位图」盖上来，
+ * 那张图抓完即定格，而课表返回时会重播逐块入场，于是整段收回盖着的都是「半空的课表」，
+ * 动画一结束撤掉浮层就硬切一下。这组覆盖物因此只做一件事：盖住自己要盖的那一层。
+ *
+ * - 今日页色点扩散：边界圆上画课程墨环，正向与反向都画，随扩散淡出。
+ */
+@Composable
+private fun BoxScope.RevealOverlays(
+    state: RevealState,
+    active: RevealState.Active?,
+) {
+    if (active == null) return
+    val seed = state.seed
+    if (!active.reverse && seed?.badge != null) {
+        SeedOverlay(state = state, active = active, seed = seed)
+    }
+    if (active.reverse) {
+        ReverseOldFrame(active = active, state = state)
+    }
+    if (active.shape is RevealShape.InkDot) {
+        InkDotEdge(state = state, active = active)
     }
 }
 
@@ -214,28 +231,34 @@ private fun Modifier.clipToBoundary(state: RevealState): Modifier =
         clipPath(boundaryPath(state, current)) { this@drawWithContent.drawContent() }
     }
 
-/** 当帧边界路径（宿主坐标）：换主题是圆，页面扩散是种子轮廓的等距外扩 */
+/** 当帧边界路径（宿主坐标）：换主题与今日页色点是圆，页面扩散是种子轮廓的等距外扩 */
 private fun boundaryPath(
     state: RevealState,
     active: RevealState.Active,
 ): Path =
     Path().apply {
         when (val shape = active.shape) {
-            is RevealShape.Circle -> {
-                val radius = state.radiusOf(active)
-                addOval(
-                    Rect(
-                        left = shape.center.x - radius,
-                        top = shape.center.y - radius,
-                        right = shape.center.x + radius,
-                        bottom = shape.center.y + radius,
-                    ),
-                )
-            }
+            is RevealShape.Circle -> addOvalAt(shape.center, state.radiusOf(active))
+            is RevealShape.InkDot -> addOvalAt(shape.center, state.radiusOf(active))
             is RevealShape.Seed ->
                 addRoundRect(dilatedRound(shape.seed, state.dilationOf(active)))
         }
     }
+
+/** 以 [center] 为圆心、[radius] 为半径放进一个外接矩形里（与旧 Circle 分支逐字段等价） */
+private fun Path.addOvalAt(
+    center: Offset,
+    radius: Float,
+) {
+    addOval(
+        Rect(
+            left = center.x - radius,
+            top = center.y - radius,
+            right = center.x + radius,
+            bottom = center.y + radius,
+        ),
+    )
+}
 
 /** 反向：旧页整屏，被收缩的轮廓裁掉；最后 10% 化掉，让真实控件接手 */
 @Composable
@@ -253,6 +276,30 @@ private fun BoxScope.ReverseOldFrame(
                 alpha = alpha,
             )
         }
+    }
+}
+
+/**
+ * 今日页色点扩散的课程墨环：沿圆形边界画一圈课程墨色，随扩散淡出。
+ *
+ * 画在裁剪层与旧帧之上：正向第 0 帧圆正好是色点本身，墨环直接接替色点、不留下起手空窗；
+ * 反向同样画在旧帧之上，收回时与正向镜像，最后随 [reverseMaskAlpha] 一起化掉。
+ */
+@Composable
+private fun BoxScope.InkDotEdge(
+    state: RevealState,
+    active: RevealState.Active,
+) {
+    val dot = active.shape as? RevealShape.InkDot ?: return
+    Canvas(Modifier.fillMaxSize()) {
+        val alpha = inkDotEdgeAlpha(state.progress.floatValue)
+        if (alpha <= SEED_INVISIBLE_BELOW) return@Canvas
+        drawCircle(
+            color = dot.ink.copy(alpha = dot.ink.alpha * alpha),
+            radius = state.radiusOf(active),
+            center = dot.center,
+            style = Stroke(width = SEED_EDGE_WIDTH.toPx()),
+        )
     }
 }
 
@@ -404,7 +451,12 @@ private fun RevealDriver(
     active: RevealState.Active,
 ) {
     // 时间线（时长 + 缓动）由方向与语义决定，分发抽成纯函数便于单测钉住，见 revealTiming。
-    val timing = revealTiming(reverse = active.reverse, themeSwitch = active.toId != null)
+    val timing =
+        revealTiming(
+            reverse = active.reverse,
+            themeSwitch = active.toId != null,
+            inkDot = active.shape is RevealShape.InkDot,
+        )
     // 系统关掉动画（开发者选项的 Animator duration scale = 0，或无障的「移除动画」）时，
     // 这一屏擦除必须一步到位：整屏扩散叠在「不要动画」的设置上是最难受的一类。
     // 直接写 1f 而不是跑一个 0ms 的 tween：0ms 的 tween 仍会走一帧调度，

@@ -192,7 +192,10 @@ private fun AppScaffold(
         controller.isAppearanceLightNavigationBars = !isDark
     }
     // 浮岛只在三个 tab 根页显示；二级页隐藏（内容也不再为其预留空间）。
-    // 比的是**叶子路由**（isRootRoute），不是 tab 归属：按归属判会在成绩页等二级页也显示浮岛
+    // 比的是**叶子路由**（isRootRoute），不是 tab 归属：按归属判会在成绩页等二级页也显示浮岛。
+    // 正向页面扩散接管屏幕时浮岛立刻不参与组合：旧帧快照里已经定格着它，它会随扩散边界
+    // 扫过而消失；若继续播约 0.3s 的滑出退场，它会在新编辑页上残留并盖住底部内容。
+    val revealTakesOver = reveal.active?.let { it.toId == null && !it.reverse } == true
     val showBottomBar = RootTabs.isRootRoute(currentDestination?.route)
     Scaffold { _ ->
         // 真全面屏：不再用系统栏 padding 裁切内容——NavHost 铺满整屏，
@@ -235,55 +238,58 @@ private fun AppScaffold(
             // 浮岛悬浮于内容之上：仅根页显示，进入二级页时滑出/返回时滑入（与页面 push/pop 同一弹簧）。
             // navigationBarsPadding 让岛浮在手势条正上方，内容从岛的底缘一直延伸到屏幕底。
             // 不参与内容布局（页面按各自的 IslandContentPadding 让位），避免转场期间内容随其变形。
-            AnimatedVisibility(
-                visible = showBottomBar,
-                modifier =
-                    Modifier
-                        .align(Alignment.BottomCenter)
-                        .navigationBarsPadding(),
-                enter =
-                    slideInVertically(animationSpec = Motion.SlideSpring, initialOffsetY = { it }) +
-                        fadeIn(tween(durationMillis = Motion.DUR_MEDIUM, easing = Motion.EaseOut)),
-                exit =
-                    slideOutVertically(animationSpec = Motion.SlideSpring, targetOffsetY = { it }) +
-                        fadeOut(tween(durationMillis = Motion.DUR_FAST)),
-            ) {
-                FloatingIslandBar(
-                    // 选中下标按 **tab 归属**（停在成绩页时「我的」仍选中）；匹配不到必须是 -1
-                    selectedIndex = currentDestination.rootTab()?.index ?: -1,
-                    itemCount = tabs.size,
-                    collapse = islandCollapse,
+            // 正向页面扩散接管时整块不参与组合：它已被定格进旧帧，新内容里不再播一遍退场。
+            if (!revealTakesOver) {
+                AnimatedVisibility(
+                    visible = showBottomBar,
+                    modifier =
+                        Modifier
+                            .align(Alignment.BottomCenter)
+                            .navigationBarsPadding(),
+                    enter =
+                        slideInVertically(animationSpec = Motion.SlideSpring, initialOffsetY = { it }) +
+                            fadeIn(tween(durationMillis = Motion.DUR_MEDIUM, easing = Motion.EaseOut)),
+                    exit =
+                        slideOutVertically(animationSpec = Motion.SlideSpring, targetOffsetY = { it }) +
+                            fadeOut(tween(durationMillis = Motion.DUR_FAST)),
                 ) {
-                    tabs.forEach { tab ->
-                        val selected = currentDestination.rootTab() == RootTabs.ofGraphRoute(tab.route)
-                        var bounceTrigger by remember { mutableIntStateOf(0) }
-                        IslandTabItem(
-                            tab = tab,
-                            selected = selected,
-                            bounceTrigger = bounceTrigger,
-                            collapse = islandCollapse,
-                            onClick = {
-                                // 当前 tab：复点弹跳一次，并把页面滚回顶部（iOS 26 的同款习惯）。
-                                // 其他 tab：切换（切页本身也触发弹跳），回顶交给新页自己首帧归位。
-                                bounceTrigger++
-                                if (tab.rootRoute != currentDestination?.route) {
-                                    // 切 tab 只做位移：入场闸门在宿主里，且只对冷启动首帧放行
-                                    // 一次（见 RootEntrancePolicy）。这里**不要**再给任何一页
-                                    // 开入场，否则就是「切页刷新、从右上方打开」的来源。
-                                    // 也不直接 navigate：落位窗口内的连点必须经 TabSwitchQueue
-                                    // 合并成一次干净转场，否则触发 AnimatedContent 打断路径。
+                    FloatingIslandBar(
+                        // 选中下标按 **tab 归属**（停在成绩页时「我的」仍选中）；匹配不到必须是 -1
+                        selectedIndex = currentDestination.rootTab()?.index ?: -1,
+                        itemCount = tabs.size,
+                        collapse = islandCollapse,
+                    ) {
+                        tabs.forEach { tab ->
+                            val selected = currentDestination.rootTab() == RootTabs.ofGraphRoute(tab.route)
+                            var bounceTrigger by remember { mutableIntStateOf(0) }
+                            IslandTabItem(
+                                tab = tab,
+                                selected = selected,
+                                bounceTrigger = bounceTrigger,
+                                collapse = islandCollapse,
+                                onClick = {
+                                    // 当前 tab：复点弹跳一次，并把页面滚回顶部（iOS 26 的同款习惯）。
+                                    // 其他 tab：切换（切页本身也触发弹跳），回顶交给新页自己首帧归位。
+                                    bounceTrigger++
+                                    if (tab.rootRoute != currentDestination?.route) {
+                                        // 切 tab 只做位移：入场闸门在宿主里，且只对冷启动首帧放行
+                                        // 一次（见 RootEntrancePolicy）。这里**不要**再给任何一页
+                                        // 开入场，否则就是「切页刷新、从右上方打开」的来源。
+                                        // 也不直接 navigate：落位窗口内的连点必须经 TabSwitchQueue
+                                        // 合并成一次干净转场，否则触发 AnimatedContent 打断路径。
 
-                                    // 换 tab 一定把浮岛恢复正常态：收起只跟随「当前这一页」的滚动，
-                                    // 换了页就不该继续矮着。翻周不算换页（那是 pager 内部），
-                                    // 所以那条路径由 WeekGrid 的 islandActive 单独把关。
-                                    islandCollapse.expand()
-                                    tabSwitchQueue.request(tab.route)
-                                } else {
-                                    navState.requestScrollToTop()
-                                    islandCollapse.expand()
-                                }
-                            },
-                        )
+                                        // 换 tab 一定把浮岛恢复正常态：收起只跟随「当前这一页」的滚动，
+                                        // 换了页就不该继续矮着。翻周不算换页（那是 pager 内部），
+                                        // 所以那条路径由 WeekGrid 的 islandActive 单独把关。
+                                        islandCollapse.expand()
+                                        tabSwitchQueue.request(tab.route)
+                                    } else {
+                                        navState.requestScrollToTop()
+                                        islandCollapse.expand()
+                                    }
+                                },
+                            )
+                        }
                     }
                 }
             }

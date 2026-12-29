@@ -55,6 +55,18 @@ internal sealed interface RevealShape {
     data class Seed(
         val seed: SeedShape,
     ) : RevealShape
+
+    /**
+     * 今日页专属的色点扩散：圆心 + 起手半径 + 课程墨色。
+     *
+     * 与 [Circle] 同用圆形半径口径（覆盖到屏幕最远角），区别只在语义与时长，
+     * 以及边界上会额外画一圈由 [ink] 决定的墨环。
+     */
+    data class InkDot(
+        val center: Offset,
+        val startRadius: Float,
+        val ink: Color,
+    ) : RevealShape
 }
 
 /**
@@ -184,7 +196,7 @@ class RevealState {
     val navigating: Boolean
         get() = active != null && active?.toId == null
 
-    /** 这次页面扩散的种子（方块要按它重画 + 缩回去）；null = 没有可复用的几何 */
+    /** 这次页面扩散的种子（方块要按它重画 + 缩回去）；null = 没有可复用的几何（换主题、色点扩散） */
     val seed: SeedShape?
         get() = (active?.shape as? RevealShape.Seed)?.seed
 
@@ -257,6 +269,38 @@ class RevealState {
     }
 
     /**
+     * 今日页专属的页面扩散：从课程行左侧的课程色点长成整屏。
+     *
+     * 与 [requestNavigation] 的矩形种子共用同一套取帧——导航时机与旧帧语义不变，
+     * 只有边界的几何与墨环不同（见 [RevealShape.InkDot]）。
+     */
+    fun requestNavigation(
+        dot: InkDotSeed,
+        fromBg: Color,
+        onReady: () -> Unit,
+    ): Boolean {
+        if (active != null || pending != null) {
+            RevealTrace.log { "dot nav reveal skipped: busy" }
+            return false
+        }
+        RevealTrace.reset()
+        pending =
+            Pending(
+                toId = null,
+                shapeInRoot =
+                    RevealShape.InkDot(
+                        center = dot.center,
+                        startRadius = dot.radius,
+                        ink = dot.ink,
+                    ),
+                fromBg = fromBg,
+                onReady = onReady,
+            )
+        RevealTrace.log { "dot nav accepted center=" + dot.center + " r=" + dot.radius + " host=" + hostSize }
+        return true
+    }
+
+    /**
      * 反向的页面扩散（返回）：先把当前整屏定格取成图底，取到之后执行 [onReady]（通常就是 pop），
      * 旧页面（就是这张图底）在上层按轮廓一路收缩进 [seed]，轮廓外露出下面的**实时内容**。
      *
@@ -282,6 +326,34 @@ class RevealState {
                 reverse = true,
             )
         RevealTrace.log { "nav back accepted seed=" + seed }
+        return true
+    }
+
+    /** 今日页专属的反向收回：编辑页按圆形边界收回那颗课程色点 */
+    fun requestNavigationBack(
+        dot: InkDotSeed,
+        fromBg: Color,
+        onReady: () -> Unit,
+    ): Boolean {
+        if (active != null || pending != null) {
+            RevealTrace.log { "dot nav back skipped: busy" }
+            return false
+        }
+        RevealTrace.reset()
+        pending =
+            Pending(
+                toId = null,
+                shapeInRoot =
+                    RevealShape.InkDot(
+                        center = dot.center,
+                        startRadius = dot.radius,
+                        ink = dot.ink,
+                    ),
+                fromBg = fromBg,
+                onReady = onReady,
+                reverse = true,
+            )
+        RevealTrace.log { "dot nav back accepted center=" + dot.center + " r=" + dot.radius }
         return true
     }
 
@@ -343,21 +415,26 @@ class RevealState {
         if (active?.runId == runId) finish()
     }
 
-    /** 当帧的圆形半径（换主题用；宿主坐标）。页面扩散请用 [dilationOf] */
+    /** 当帧的圆形半径（宿主坐标）：换主题的胶囊圆与今日页的色点圆共用同一口径，页面扩散请用 [dilationOf] */
     internal fun radiusOf(active: Active): Float {
-        val circle = active.shape as? RevealShape.Circle ?: return 0f
+        val (center, startRadius) =
+            when (val shape = active.shape) {
+                is RevealShape.Circle -> shape.center to shape.startRadius
+                is RevealShape.InkDot -> shape.center to shape.startRadius
+                is RevealShape.Seed -> return 0f
+            }
         val far =
             revealRadius(
-                circle.center.x,
-                circle.center.y,
+                center.x,
+                center.y,
                 hostSize.width.toFloat(),
                 hostSize.height.toFloat(),
             ) + 2f
         val t = progress.floatValue.coerceIn(0f, 1f)
         return if (active.reverse) {
-            far + (circle.startRadius - far) * t
+            far + (startRadius - far) * t
         } else {
-            circle.startRadius + (far - circle.startRadius) * t
+            startRadius + (far - startRadius) * t
         }
     }
 
@@ -379,6 +456,7 @@ class RevealState {
 private fun RevealShape.toHost(origin: Offset): RevealShape =
     when (this) {
         is RevealShape.Circle -> copy(center = center - origin)
+        is RevealShape.InkDot -> copy(center = center - origin)
         is RevealShape.Seed ->
             copy(
                 seed =

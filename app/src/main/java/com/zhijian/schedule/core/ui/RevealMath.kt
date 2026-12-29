@@ -17,20 +17,28 @@ internal data class RevealTiming(
 )
 
 /**
- * 扩散时间线的分发：一次扩散的方向（reverse）与语义（换主题 / 换页面）决定用哪套时长与缓动。
+ * 扩散时间线的分发：一次扩散的方向（reverse）与语义（换主题 / 换页面 / 今日页色点）
+ * 决定用哪套时长与缓动。
  *
  * - 页面正向（加号 → 编辑页）与换主题：同一条加速曲线 [Motion.EaseRevealAccelerate]，
  *   时长各自补偿过（见 Motion 里两个常量的推导）；
  * - 页面反向（返回收回）：[Motion.EaseRevealDecelerate]，正向曲线的严格时间镜像——
  *   方向相反但不打架，反向就是正向的倒放；
+ * - 今日页色点（[inkDot] = true）：单独一条更短的时间线（340ms / 300ms），缓动仍与页面扩散同族；
  * - [reverse] 优先于 [themeSwitch]：反向只可能来自 requestNavigationBack（toId 恒为 null），
  *   两者同时为真不可达；这条优先级只是把「不可达组合」的语义提前定死，免得日后改动踩空。
  */
 internal fun revealTiming(
     reverse: Boolean,
     themeSwitch: Boolean,
+    inkDot: Boolean = false,
 ): RevealTiming =
     when {
+        inkDot ->
+            RevealTiming(
+                durationMillis = if (reverse) Motion.DUR_REVEAL_DOT_BACK else Motion.DUR_REVEAL_DOT,
+                easing = if (reverse) Motion.EaseRevealDecelerate else Motion.EaseRevealAccelerate,
+            )
         reverse -> RevealTiming(Motion.DUR_REVEAL_BACK, Motion.EaseRevealDecelerate)
         themeSwitch -> RevealTiming(Motion.DUR_REVEAL_THEME, Motion.EaseRevealAccelerate)
         else -> RevealTiming(Motion.DUR_REVEAL, Motion.EaseRevealAccelerate)
@@ -66,6 +74,21 @@ data class SeedShape(
     val cornerRadius: Float,
     /** 非空 = 扩散期间要重画这枚控件（加号方块），页面铺满后把它缩小离场 */
     val badge: SeedBadge? = null,
+)
+
+/**
+ * 今日页专属扩散的种子：课程行左侧那颗色点的实测圆与课程墨色。
+ *
+ * 与 [SeedShape] 的圆角矩形不同：色点本身是圆的，边界从它出发长成一个正圆。
+ * [ink] 用于边界上的墨环，随扩散淡出；圆内是编辑页，圆外是定格的今日页。
+ */
+data class InkDotSeed(
+    /** 色点圆心（根坐标系） */
+    val center: Offset,
+    /** 色点半径（px）：正向从它起手，反向收回它 */
+    val radius: Float,
+    /** 课程墨色：边界墨环的颜色 */
+    val ink: Color,
 )
 
 /**
@@ -139,6 +162,23 @@ internal fun dilatedRound(
  * 轮廓外不参与——那里是实时内容（见 RevealHost 反向分支）。
  */
 internal fun reverseMaskAlpha(progress: Float): Float = 1f - smoothstep(0.9f, 1f, progress)
+
+/**
+ * 今日页色点扩散的墨环不透明度。
+ *
+ * 第 0 帧圆正好是色点本身：墨环直接接替色点，不留下起手空窗；
+ * 后段随圆扩大淡出（0.55 → 0.95），铺满之前完全化掉，不留一条硬边。
+ */
+internal fun inkDotEdgeAlpha(progress: Float): Float {
+    val t = progress.coerceIn(0f, 1f)
+    return 1f - smoothstep(DOT_EDGE_FADE_START, DOT_EDGE_FADE_END, t)
+}
+
+/** 墨环开始淡出的进度点：55% 行程 */
+private const val DOT_EDGE_FADE_START = 0.55f
+
+/** 墨环完全化掉的进度点：95% 行程（铺满之前留出收口） */
+private const val DOT_EDGE_FADE_END = 0.95f
 
 /**
  * 方块退场的形状：**内缩 + 圆形化**，与页面扩张同族。

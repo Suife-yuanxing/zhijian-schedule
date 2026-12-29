@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.layer.GraphicsLayer
+import com.zhijian.schedule.core.ui.InkDotSeed
 import com.zhijian.schedule.core.ui.RevealState
 import com.zhijian.schedule.core.ui.SeedShape
 import com.zhijian.schedule.core.ui.island.IslandCollapseState
@@ -59,6 +60,14 @@ internal class AppNavHostState(
      * 才能收成被点控件**自己的形状**，而不是一个外接圆。
      */
     var seedOrigin by mutableStateOf<SeedShape?>(null)
+
+    /**
+     * 今日页编辑入口的「色点」种子：返回时编辑页要反向收回这颗课程色点。
+     *
+     * 与 [seedOrigin] 分开存：课表页（加号 / 课块）仍用圆角矩形种子，
+     * 两条返回路径各自认自己的落点，避免互相覆盖。
+     */
+    var dotOrigin by mutableStateOf<InkDotSeed?>(null)
 
     /**
      * 加号「× → +」的复位信号：从编辑页回到课表时自增。

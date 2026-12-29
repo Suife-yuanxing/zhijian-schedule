@@ -28,8 +28,8 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.zhijian.schedule.core.data.db.CourseEntity
 import com.zhijian.schedule.core.theme.LocalCourseColors
+import com.zhijian.schedule.core.ui.InkDotSeed
 import com.zhijian.schedule.core.ui.LocalClock
-import com.zhijian.schedule.core.ui.SeedShape
 import com.zhijian.schedule.core.ui.StaggerIn
 import com.zhijian.schedule.core.ui.island.IslandCollapseState
 import com.zhijian.schedule.core.ui.island.IslandScrollToTop
@@ -40,7 +40,7 @@ import java.time.LocalDateTime
 
 @Composable
 fun TodayScreen(
-    onEditCourse: (Long, SeedShape?) -> Unit = { _, _ -> },
+    onEditCourse: (Long, InkDotSeed?) -> Unit = { _, _ -> },
     onOpenExams: () -> Unit = {},
     islandCollapse: IslandCollapseState? = null,
     scrollToTopTick: Int = 0,
@@ -63,11 +63,13 @@ fun TodayScreen(
     val entranceOnce = remember { playEntrance }
     LaunchedEffect(Unit) { if (entranceOnce) onEntranceShown() }
     var selectedCourse by remember { mutableStateOf<CourseEntity?>(null) }
-    // 被点课卡的实测轮廓：点开面板那一刻定格，编辑跳转的圆形从这一卡长出来
-    // （与课表 tab 同一条语言，见 docs/specs/2026-11-07-edit-reveal-design.md）
-    var editSeed by remember { mutableStateOf<SeedShape?>(null) }
+    // 被点课卡左侧色点的实测圆：点开面板那一刻定格，编辑跳转的圆形从这颗点长出来
+    // （今日页专属的「墨点晕开」，与课表 tab 的课块圆角扩散区分开）
+    var editDot by remember { mutableStateOf<InkDotSeed?>(null) }
     // 面板目标可见性：关闭动作一开始即置回 false，让行高亮与面板滑出并行恢复
     var detailSheetVisible by remember { mutableStateOf(false) }
+    // 点「编辑」时置位：面板滑走期间保持课卡高亮不变，确保取旧帧时拍到的是一张完整的高亮卡
+    var editing by remember { mutableStateOf(false) }
 
     val scrollState = rememberScrollState()
     // 复点「今日」回顶：由 AppRoot 的 tick 触发
@@ -90,8 +92,8 @@ fun TodayScreen(
             entranceOnce = entranceOnce,
             onOpenExams = onOpenExams,
             selectedCourseId = selectedCourse?.id?.takeIf { detailSheetVisible },
-            onRowClick = { item, seed ->
-                editSeed = seed
+            onRowClick = { item, dot ->
+                editDot = dot
                 selectedCourse = item.course
                 detailSheetVisible = true
             },
@@ -102,22 +104,27 @@ fun TodayScreen(
     }
 
     selectedCourse?.let { course ->
-        val seed = editSeed
+        val dot = editDot
         CourseDetailSheet(
             course = course,
-            onTargetVisibilityChange = { detailSheetVisible = it },
+            // 编辑时保持高亮直到面板完全退场：取帧要拍到完整的高亮卡，不能先让行高亮退掉
+            onTargetVisibilityChange = { detailSheetVisible = it || editing },
             onDismiss = {
                 selectedCourse = null
-                editSeed = null
+                editDot = null
+                detailSheetVisible = false
+                editing = false
             },
             onEdit = {
                 // 面板整体退场由面板自己 hide，播完走 onDismiss 摘组合；这里只启动导航 + reveal
-                onEditCourse(course.id, seed)
+                editing = true
+                onEditCourse(course.id, dot)
             },
             onDelete = {
                 viewModel.deleteCourse(course.id)
                 selectedCourse = null
-                editSeed = null
+                editDot = null
+                editing = false
             },
         )
     }
@@ -136,7 +143,7 @@ private fun TodayContent(
     onOpenExams: () -> Unit,
     /** 详情打开期间应高亮的那一行（课程 id）；null 表示无 */
     selectedCourseId: Long?,
-    onRowClick: (TodayCourseItem, SeedShape) -> Unit,
+    onRowClick: (TodayCourseItem, InkDotSeed) -> Unit,
 ) {
     val clock = LocalClock.current
     val current = currentCourseOf(ui, clock)
@@ -242,7 +249,7 @@ private fun TodayCourseList(
     current: TodayCourseItem?,
     entranceOnce: Boolean,
     selectedCourseId: Long?,
-    onRowClick: (TodayCourseItem, SeedShape) -> Unit,
+    onRowClick: (TodayCourseItem, InkDotSeed) -> Unit,
 ) {
     val colors = LocalCourseColors.current
     val groups =
@@ -283,7 +290,7 @@ private fun TodayCourseList(
                     clock = clock,
                     isCurrent = item == current,
                     selected = item.course.id == selectedCourseId,
-                    onClick = { seed -> onRowClick(item, seed) },
+                    onClick = { dot -> onRowClick(item, dot) },
                 )
             }
         }

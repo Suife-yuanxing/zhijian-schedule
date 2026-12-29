@@ -33,7 +33,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -43,8 +42,8 @@ import com.zhijian.schedule.core.theme.LocalCourseColors
 import com.zhijian.schedule.core.theme.LocalCoursePreset
 import com.zhijian.schedule.core.theme.LocalIsDark
 import com.zhijian.schedule.core.theme.courseTone
+import com.zhijian.schedule.core.ui.InkDotSeed
 import com.zhijian.schedule.core.ui.Motion
-import com.zhijian.schedule.core.ui.SeedShape
 import com.zhijian.schedule.core.ui.rememberTapHaptic
 import com.zhijian.schedule.core.ui.skin.skinCard
 import com.zhijian.schedule.core.util.TimeUtils
@@ -72,8 +71,8 @@ internal fun CourseRow(
     clock: State<LocalDateTime>,
     isCurrent: Boolean,
     selected: Boolean,
-    /** 点击时上抛本卡的扩散种子（编辑跳转用，见 docs/specs/2026-11-07-edit-reveal-design.md） */
-    onClick: (SeedShape) -> Unit,
+    /** 点击时上抛本卡左侧课程色点的实测圆（今日页专属圆形扩散的种子） */
+    onClick: (InkDotSeed) -> Unit,
 ) {
     // 行状态徽章（已结束/进行中）是本页最"密"的时间读者，让它自己订阅，
     // 一分钟只重算这一行，不再牵动整页
@@ -95,9 +94,10 @@ internal fun CourseRow(
     // 「从这张卡长出来」的轮廓四角与卡片对不上
     val cornerDp = preset.radius.cardDp.dp
     val shape = RoundedCornerShape(cornerDp)
-    // 扩散种子：本卡在根坐标系里的轮廓 + 卡片圆角；首帧退化（Rect.Zero）由调用方兜底
-    val cardCornerPx = with(LocalDensity.current) { cornerDp.toPx() }
-    var rowBounds by remember { mutableStateOf(Rect.Zero) }
+    // 扩散种子：本卡左侧那颗课程色点在根坐标系里的实测圆；首帧退化（Rect.Zero）由调用方兜底
+    var dotBounds by remember { mutableStateOf(Rect.Zero) }
+    // 色点与墨环共用同一门课的墨色（已结束的课按行透明度一起变淡）
+    val dotTint = tone.ink.copy(alpha = alpha)
 
     // 详情打开期间「弹起 + 描边 + 填充加深」；关闭动作一开始即快速回落（与面板滑出并行）
     val lift by animateFloatAsState(
@@ -125,13 +125,13 @@ internal fun CourseRow(
                 this.shape = shape
                 clip = true
             }.border(2.dp, tone.ink.copy(alpha = 0.9f * ring), shape)
-            .onGloballyPositioned { rowBounds = it.boundsInRoot() }
             .clickable(
                 interactionSource = pressSource,
                 indication = LocalIndication.current,
                 onClick = {
                     tapHaptic()
-                    onClick(SeedShape(bounds = rowBounds, cornerRadius = cardCornerPx))
+                    val radius = minOf(dotBounds.width, dotBounds.height) / 2f
+                    onClick(InkDotSeed(center = dotBounds.center, radius = radius, ink = dotTint))
                 },
             ).padding(horizontal = 13.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -140,7 +140,8 @@ internal fun CourseRow(
             Modifier
                 .size(10.dp)
                 .clip(RoundedCornerShape(3.dp))
-                .background(tone.ink.copy(alpha = alpha)),
+                .background(dotTint)
+                .onGloballyPositioned { dotBounds = it.boundsInRoot() },
         )
         Spacer(Modifier.width(10.dp))
         RowTime(item, alpha, colors)
