@@ -2,10 +2,6 @@ package com.zhijian.schedule.core.net
 
 import android.webkit.CookieManager
 import com.zhijian.schedule.core.jw.cookie.JwCookieStore
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
 import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.HttpUrl
@@ -24,9 +20,6 @@ import okhttp3.HttpUrl
  */
 class WebViewCookieJar(
     private val snapshotStore: JwCookieStore? = null,
-    /** 写快照用的作用域：用 IO 调度器，绝不占用调用线程 */
-    private val snapshotScope: CoroutineScope =
-        CoroutineScope(SupervisorJob() + Dispatchers.IO),
 ) : CookieJar {
     override fun saveFromResponse(
         url: HttpUrl,
@@ -39,10 +32,10 @@ class WebViewCookieJar(
         manager.flush()
         val store = snapshotStore ?: return
         if (cookies.isEmpty()) return
-        // 快照写入在后台进行：它的失败与延迟都不该影响这次网络响应
-        snapshotScope.launch {
-            runCatching { store.recordResponse(url.toString(), cookies) }
-        }
+        // 只在响应线程上同步取作用域并入内存队列；不碰磁盘，不影响网络响应。
+        // 是否落盘由抓取链路在服务端确认成功后统一提交，失败链路的匿名 Cookie 不污染快照。
+        val scope = store.activeScope() ?: return
+        runCatching { store.recordResponse(scope, url.toString(), cookies) }
     }
 
     override fun loadForRequest(url: HttpUrl): List<Cookie> {

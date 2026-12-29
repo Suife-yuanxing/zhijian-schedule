@@ -187,6 +187,86 @@ internal const val VIEWPORT_HEIGHT_REPAIR_JS = """
 """
 
 /**
+ * 修「CSS 的 vh 单位塌成 0」：多因子认证页内容被整块裁掉的真凶。
+ *
+ * ## 现象
+ * 东莞职院统一认证的多因子页（reAuthLoginView.do）在 WebView 里只剩顶部
+ * 「多因子认证 / 安全退出」，下面整片空白。真机 CDP 实测：
+ * `window.innerHeight === 499`、`html` 已被 [VIEWPORT_HEIGHT_REPAIR_JS] 撑到 499px，
+ * 但 `height:100vh` 的探针仍然量出 `0px`；页面的 `.mobile-page-center-box`
+ * 写成 `height: calc(100vh - 44px)`，算出来就是 0，再配上 `overflow-y:hidden`，
+ * 里面已经渲染好的问候语、手机号与验证码输入框全部被裁掉——DOM 与脚本都正常，
+ * 所以只看 onPageFinished 或 DOM 是否存在都发现不了。
+ *
+ * ## 为什么只修 html 高度不够
+ * 旧修复改的是文档元素的高度，而 `vh` 在 Chromium 里绑定的是视口单位；
+ * 视口单位一旦锁成 0，改 html/body 的像素高度不会把它带回来（真机实测）。
+ * 这里换一条路：把页面样式里所有 `Nvh` 改写成
+ * `calc(var(--zj-vh-unit) * N)`，再用真实 `window.innerHeight / 100` 定义变量。
+ * 同源样式表与内联样式都在 `onPageFinished` 时遍历；窗口尺寸变化只更新变量，
+ * 不需要重新改写规则。
+ *
+ * ## 什么时候动手
+ * 只有「视口高度为正、但 100vh 探针量出来接近 0」才改写；`vh` 本来正常时
+ * 一个字节都不改。跨域样式表读不到 cssRules，会跳过（本页样式全部同源）。
+ */
+internal const val VH_UNIT_REPAIR_JS = """
+(function () {
+  try {
+    var h = window.innerHeight || (window.visualViewport && visualViewport.height) || 0;
+    if (!h || h < 1) return;
+    var root = document.documentElement;
+    if (!root) return;
+    if (window.__zjVhRepair) {
+      root.style.setProperty('--zj-vh-unit', (h / 100) + 'px');
+      return;
+    }
+    var probe = document.createElement('div');
+    probe.style.cssText = 'position:absolute;top:-9999px;left:0;width:0;height:100vh';
+    (document.body || root).appendChild(probe);
+    var vh = probe.getBoundingClientRect().height;
+    probe.parentNode && probe.parentNode.removeChild(probe);
+    if (vh > 1) return;
+    var unit = '--zj-vh-unit';
+    var rewrite = function (style) {
+      if (!style) return;
+      for (var i = 0; i < style.length; i++) {
+        var prop = style[i];
+        var value = style.getPropertyValue(prop);
+        if (!/\d+(?:\.\d+)?vh\b/.test(value)) continue;
+        style.setProperty(
+          prop,
+          value.replace(/(\d+(?:\.\d+)?)vh\b/g, 'calc(var(' + unit + ') * $1)'),
+          style.getPropertyPriority(prop)
+        );
+      }
+    };
+    var walk = function (rules) {
+      if (!rules) return;
+      for (var i = 0; i < rules.length; i++) {
+        var rule = rules[i];
+        if (rule.style) rewrite(rule.style);
+        if (rule.cssRules) walk(rule.cssRules);
+      }
+    };
+    root.style.setProperty(unit, (h / 100) + 'px');
+    for (var s = 0; s < document.styleSheets.length; s++) {
+      try { walk(document.styleSheets[s].cssRules); } catch (e) {}
+    }
+    var inline = document.querySelectorAll('[style]');
+    for (var j = 0; j < inline.length; j++) {
+      if (inline[j] !== root) rewrite(inline[j].style);
+    }
+    window.__zjVhRepair = true;
+    window.addEventListener('resize', function () {
+      var next = window.innerHeight || 0;
+      if (next > 0) root.style.setProperty(unit, (next / 100) + 'px');
+    });
+  } catch (e) {}
+})()
+"""
+
+/**
  * 这个 SSL 错误是不是"证书日期不对"。
  *
  * Chromium 网络栈报 `SSL_DATE_INVALID`，老实现报 `SSL_EXPIRED`，两者同义；
@@ -564,6 +644,8 @@ internal fun WebViewBox(
                                 url?.takeIf { it.isNotBlank() }?.let(onPageUrl)
                                 // 先补视口高度：白屏页面在这里被救回来，后面的脚本才有可用的版面
                                 view?.evaluateJavascript(VIEWPORT_HEIGHT_REPAIR_JS, null)
+                                // 再把塌成 0 的 vh 单位换回真实像素（多因子认证页的白屏根因）
+                                view?.evaluateJavascript(VH_UNIT_REPAIR_JS, null)
                                 view?.evaluateJavascript(FIT_VIEWPORT_JS, null)
                                 ssoState.value.takeIf { it.isNotEmpty() }?.let { js ->
                                     view?.evaluateJavascript(js, null)

@@ -211,6 +211,7 @@ fun SettingsScreen(
                     enabled = ui.settings.jwUrl.isNotBlank(),
                     autoFillEnabled = ui.settings.jwAutoFillEnabled,
                     credential = ui.jwCredential,
+                    unreadable = ui.jwCredentialUnreadable,
                     onToggleAutoFill = viewModel::setJwAutoFill,
                     onClear = viewModel::clearJwCredential,
                 )

@@ -348,6 +348,10 @@ class JwImportViewModel
         fun onLoginSucceeded() {
             // 回调来自 WebView 的 JavaBridge 线程：先切回主线程再碰任何状态
             viewModelScope.launch {
+                // 会话一成立就补存 WebView Cookie（含统一认证域的 CASTGC 与设备指纹）：
+                // 不能等用户按「抓取」——只登录不抓取、或抓取前就退出的人同样需要留住会话。
+                // 这一步与是否弹「记住账密」无关，所以必须放在下面所有 early-return 之前。
+                persistSessionCookies()
                 // 已经有问句挂着就不再叠加：一次登录可能触发多次跳转判定
                 if (credentialPrompt != null) return@launch
                 val candidate = pendingCredential ?: return@launch
@@ -605,10 +609,11 @@ class JwImportViewModel
         }
 
         /**
-         * 抓取成功后的会话补存。
+         * 把 WebView 侧当前会话补存进加密快照。
          *
-         * 放在这里而不是登录成功时：登录成功只说明「页面认为进了系统」，
-         * 抓取成功才说明服务端真的认可这份会话。只有被服务端验证过的会话才值得保存。
+         * 登录成功与抓取成功两个时机都会调用：前者保证「只登录、还没按抓取就退出」
+         * 的会话也能留住（含统一认证域的 CASTGC 与设备指纹）；后者刷新抓取途中轮换的新值。
+         * 只采集本组教务域与同校认证域，不会碰其他站点。
          *
          * 具体怎么读、怎么合并由 [JwSyncManager.persistWebViewSession] 负责——
          * 那是会话层的知识，不该长在页面 ViewModel 里。

@@ -183,52 +183,6 @@ internal object JwCookiePlan {
         return byKey.values.toList()
     }
 
-    /**
-     * WebView 侧补存：把页面观测到的 `name=value` 并进快照。
-     *
-     * ## 为什么不能无条件覆盖
-     * WebView 给不出 domain/path。如果同名 Cookie 在快照里有多条（不同路径或不同子域），
-     * 猜错一条就会把值写到错误的作用域上。所以：
-     * - 适用该页面的同名记录**唯一**：只更新它的值与时间，属性原样保留；
-     * - 没有候选：新增一条 host-only 的回退记录；
-     * - 有多个候选：不猜，单独留一条回退记录，等后续 OkHttp 的完整记录来替换它。
-     *
-     * 回退记录与完整记录的身份键不同（见 [JwCookieRecord.key]），因此即使推出来的
-     * domain/path 恰好相同，也不会把完整属性覆盖成猜测值。
-     */
-    fun mergeWebView(
-        records: List<JwCookieRecord>,
-        name: String,
-        value: String,
-        observedUrl: String,
-        now: Long,
-    ): List<JwCookieRecord> {
-        if (name.isBlank()) return records
-        val host = hostOfUrl(observedUrl) ?: return records
-        val candidates = records.filter { it.name == name && appliesTo(it, observedUrl) }
-        if (candidates.size == 1) {
-            val target = candidates.single()
-            // 命中回退记录时也要按完整记录的键更新：回退记录没有可信属性，
-            // 直接改它的值等价于「还是猜测值」，而这条记录本来就要被后续完整记录替换
-            return records.map { if (it.key == target.key) it.copy(value = value, savedAt = now) else it }
-        }
-        val fallback =
-            JwCookieRecord(
-                name = name,
-                value = value,
-                domain = host,
-                path = defaultPath(observedUrl),
-                expiresAt = null,
-                secure = observedUrl.startsWith("https", ignoreCase = true),
-                httpOnly = false,
-                hostOnly = true,
-                savedAt = now,
-                fromWebView = true,
-                observedUrl = observedUrl,
-            )
-        return upsert(records, listOf(fallback))
-    }
-
     /** 解析 `CookieManager.getCookie()` 的返回值：`a=1; b=2` */
     fun parseCookieHeader(header: String?): List<Pair<String, String>> {
         if (header.isNullOrBlank()) return emptyList()
@@ -248,19 +202,25 @@ internal object JwCookiePlan {
      * 2. 不在本组作用域里的不要——换学校后把旧学校的 Cookie 注入新学校是串号；
      * 3. 系统里已经存在的名字不要——旧快照覆盖新登录，用户会「刚登录就被踢」。
      *
-     * @param existingNamesByHost 每个主机上系统当前已有的 Cookie 名字
+     * @param existingNamesByPath 每个 (主机, 路径) 上系统当前已有的 Cookie 名字，键见 [pathKey]
      */
     fun restorePlan(
         records: List<JwCookieRecord>,
         allowedHosts: Collection<String>,
-        existingNamesByHost: Map<String, Set<String>>,
+        existingNamesByPath: Map<String, Set<String>>,
         now: Long,
     ): List<JwCookieRecord> =
         records.filter { record ->
             !isExpired(record, now) &&
                 isAllowedHost(record.host, allowedHosts) &&
-                record.name !in existingNamesByHost[record.host].orEmpty()
+                record.name !in existingNamesByPath[pathKey(record.host, record.path)].orEmpty()
         }
+
+    /** 恢复判重的作用域键：同名 Cookie 在不同子域、不同路径上必须分开判断 */
+    fun pathKey(
+        host: String,
+        path: String,
+    ): String = normalizeHost(host) + "\u0000" + path.ifBlank { JwCookieRecord.DEFAULT_PATH }
 
     /** 一条记录在给定 URL 上是否适用（域 + 路径 + secure） */
     fun appliesTo(

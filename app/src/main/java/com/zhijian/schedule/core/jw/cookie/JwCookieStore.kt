@@ -16,6 +16,41 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
+ * 一次抓取链路的写入作用域。
+ *
+ * 响应 Cookie 先由 [JwCookieStore.recordResponse] 同步放进这里的内存队列，
+ * 等这次抓取被服务端认可（返回了完整课表结果）再由 [JwCookieStore.commitScope]
+ * 一次性合并落盘。失败/登录失效的响应随作用域结束一起丢弃。
+ *
+ * 为什么不直接边收边写：
+ * 1. 抓取失败时学校常返回登录页，而登录页会下发一个新的匿名 `JSESSIONID`。
+ *    立刻写盘会用这个匿名值覆盖快照里还有效的会话，并刷新 `savedAt`，
+ *    让保活策略误以为「刚活动过」。
+ * 2. 旧实现把写盘丢给后台协程，作用域在协程真正执行前就结束了，
+ *    被丢掉的响应 Cookie 全写不进去——表现为「有时记得住、有时记不住」。
+ */
+internal class JwCookieScope(
+    val group: String,
+    val hosts: Set<String>,
+) {
+    private val pending = ArrayList<Pair<String, List<Cookie>>>()
+
+    fun enqueue(
+        url: String,
+        cookies: List<Cookie>,
+    ) {
+        synchronized(pending) { pending.add(url to cookies) }
+    }
+
+    fun drain(): List<Pair<String, List<Cookie>>> =
+        synchronized(pending) {
+            val out = pending.toList()
+            pending.clear()
+            out
+        }
+}
+
+/**
  * 教务会话 Cookie 的加密快照存储。
  *
  * ## 三条硬约束（与 [com.zhijian.schedule.core.jw.credential.JwCredentialStore] 同源）
@@ -42,59 +77,88 @@ class JwCookieStore
         private val mutex = Mutex()
 
         /** 当前允许写入的 (组名, 主机集合)；null = 不接收任何写入 */
-        private val scope = AtomicReference<Scope?>(null)
+        private val scope = AtomicReference<JwCookieScope?>(null)
 
-        /** 打开写入作用域：抓取链路在请求前调用，结束后必须 [endScope] */
-        fun beginScope(
+        /**
+         * 打开写入作用域并返回令牌：抓取链路在请求前调用，结束后必须 [endScope]。
+         *
+         * 令牌不可复用；并发的另一次抓取若已覆盖全局作用域，旧令牌的 [commitScope]
+         * 仍只会提交它自己的响应队列，[endScope] 也不会把新作用域清掉。
+         */
+        internal fun beginScope(
             group: String,
             hosts: Collection<String>,
-        ) {
+        ): JwCookieScope? {
+            val key = JwCookiePlan.normalizeHost(group)
             val normalized =
                 hosts
                     .map { JwCookiePlan.normalizeHost(it) }
                     .filter { it.isNotEmpty() }
                     .toSet()
-            if (group.isBlank() || normalized.isEmpty()) {
+            if (key.isEmpty() || normalized.isEmpty()) {
+                scope.set(null)
+                return null
+            }
+            val created = JwCookieScope(group = key, hosts = normalized)
+            scope.set(created)
+            return created
+        }
+
+        internal fun endScope(scopeToken: JwCookieScope? = null) {
+            if (scopeToken == null) {
                 scope.set(null)
                 return
             }
-            scope.set(Scope(group, normalized))
+            scope.compareAndSet(scopeToken, null)
         }
 
-        fun endScope() {
-            scope.set(null)
-        }
+        /** 当前抓取链路的作用域快照；[recordResponse] 必须拿着它入队，不能稍后再读全局值 */
+        internal fun activeScope(): JwCookieScope? = scope.get()
 
         /**
-         * 把一次 OkHttp 响应里的 Cookie 合并进快照。
+         * 把一个 OkHttp 响应的 Cookie 同步放进作用域队列（不碰磁盘、不启动协程）。
          *
          * 不在作用域内、或响应主机不属于作用域时**直接返回**——这是「第三方域不进快照」
          * 的执行点，不是可选的优化。
-         *
-         * 任何失败都吞掉：Cookie 持久化是附加能力，不能让它拖垮抓取。
          */
-        suspend fun recordResponse(
+        internal fun recordResponse(
+            scopeToken: JwCookieScope,
             url: String,
             cookies: List<Cookie>,
         ) {
-            val active = scope.get() ?: return
             if (cookies.isEmpty()) return
             val host = JwCookiePlan.hostOfUrl(url) ?: return
-            if (!JwCookiePlan.isAllowedHost(host, active.hosts)) return
+            if (!JwCookiePlan.isAllowedHost(host, scopeToken.hosts)) return
+            scopeToken.enqueue(url, cookies)
+        }
+
+        /**
+         * 把作用域里成功抓取期间收到的响应 Cookie 一次性合并落盘。
+         *
+         * 只有抓取真正返回课表结果后才调用；失败链路不提交，快照保持原样。
+         */
+        internal suspend fun commitScope(scopeToken: JwCookieScope?) {
+            val token = scopeToken ?: return
+            val pending = token.drain()
+            if (pending.isEmpty()) return
             val now = System.currentTimeMillis()
             runCatching {
                 withContext(Dispatchers.IO) {
                     mutex.withLock {
                         val snapshot = readLocked() ?: JwCookieSnapshot()
-                        val group =
-                            snapshot.groups.firstOrNull { it.group == active.group }
-                                ?: JwCookieGroup(group = active.group, hosts = active.hosts.toList())
-                        val merged =
-                            JwCookiePlan.applyResponse(group.records, cookies, now)
+                        val existing = snapshot.groups.firstOrNull { it.group == token.group }
+                        var records = existing?.records.orEmpty()
+                        for ((url, cookies) in pending) {
+                            val host = JwCookiePlan.hostOfUrl(url) ?: continue
+                            if (JwCookiePlan.isAllowedHost(host, token.hosts)) {
+                                records = JwCookiePlan.applyResponse(records, cookies, now)
+                            }
+                        }
+                        val base = existing ?: JwCookieGroup(group = token.group, hosts = token.hosts.toList())
                         val updatedGroup =
-                            group.copy(
-                                hosts = (group.hosts + active.hosts).distinct(),
-                                records = merged,
+                            base.copy(
+                                hosts = (base.hosts + token.hosts).distinct(),
+                                records = JwCookiePlan.purgeExpired(records, now),
                                 savedAt = now,
                             )
                         writeLocked(snapshot.withGroup(updatedGroup))
@@ -104,46 +168,44 @@ class JwCookieStore
         }
 
         /**
-         * WebView 观测到的会话补存。
+         * WebView 观测到的会话补存：按 (主机, 路径) 合并一个探测层级上的 Cookie。
          *
          * @param group 教务配置的组名（教务主机）
-         * @param observedUrl 页面地址
-         * @param cookieHeader `CookieManager.getCookie(observedUrl)` 的原始返回
+         * @param host 这条探测地址的主机（教务域或同校认证域）
+         * @param path 探测到 [pairs] 的路径（最浅的生效路径）
+         * @param pairs [JwCookiePlan.extraPairs] 扣掉浅层后剩下的 `name=value`
          */
-        suspend fun mergeFromWebView(
+        internal suspend fun mergeObserved(
             group: String,
+            host: String,
+            path: String,
+            pairs: List<Pair<String, String>>,
             observedUrl: String,
-            cookieHeader: String?,
+            now: Long = System.currentTimeMillis(),
         ) {
-            if (group.isBlank()) return
-            val pairs = JwCookiePlan.parseCookieHeader(cookieHeader)
-            if (pairs.isEmpty()) return
-            val now = System.currentTimeMillis()
+            if (group.isBlank() || pairs.isEmpty()) return
             runCatching {
                 withContext(Dispatchers.IO) {
                     mutex.withLock {
                         val snapshot = readLocked() ?: JwCookieSnapshot()
                         val existing = snapshot.groups.firstOrNull { it.group == group }
-                        var records = existing?.records.orEmpty()
-                        pairs.forEach { (name, value) ->
-                            records =
-                                JwCookiePlan.mergeWebView(
-                                    records = records,
-                                    name = name,
-                                    value = value,
-                                    observedUrl = observedUrl,
-                                    now = now,
-                                )
-                        }
-                        val host = JwCookiePlan.hostOfUrl(observedUrl)
+                        val records =
+                            JwCookieWebViewPlan.mergeHostCookies(
+                                records = existing?.records.orEmpty(),
+                                host = host,
+                                path = path,
+                                pairs = pairs,
+                                observedUrl = observedUrl,
+                                now = now,
+                            )
                         // 必须基于已有分组 copy，不能重建：重建会把 lastKeepAliveAttemptAt
                         // 和将来新增的字段一起重置成默认值，表现为「每轮巡检都当成从没保活过」
                         val base = existing ?: JwCookieGroup(group = group)
                         val hosts =
-                            if (host != null && JwCookiePlan.looksLikeAuthHost(host, group)) {
-                                (base.hosts + host).distinct()
+                            if (JwCookiePlan.looksLikeAuthHost(host, group)) {
+                                (base.hosts + JwCookiePlan.normalizeHost(host)).distinct()
                             } else {
-                                base.hosts.ifEmpty { listOf(group) }
+                                base.hosts.ifEmpty { listOf(JwCookiePlan.normalizeHost(group)) }
                             }
                         val updatedGroup =
                             base.copy(
@@ -241,11 +303,6 @@ class JwCookieStore
             }.getOrDefault(false)
 
         private fun tempFile(): File = File(file.parentFile, FILE_NAME + ".tmp")
-
-        private data class Scope(
-            val group: String,
-            val hosts: Set<String>,
-        )
 
         private companion object {
             const val FILE_NAME = "jw-cookies.bin"

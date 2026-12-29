@@ -136,6 +136,8 @@ class JwSyncManager
          * ## 为什么作用域要包住整个抓取过程
          * 适配器的每个响应都可能轮换会话（`Set-Cookie: JSESSIONID=新值`），
          * 只包住第一次请求会漏掉后面的轮换，快照就永远停在旧会话上。
+         * 响应 Cookie 先缓存在作用域里，只有 [fetchWithRetry] 真正返回课表结果
+         * （没有抛登录失效/解析失败/网络错误）才提交落盘。
          *
          * ## 为什么恢复失败要继续
          * 快照可能不存在、可能损坏、也可能因为学校改了 Cookie 名而完全对不上。
@@ -149,20 +151,48 @@ class JwSyncManager
         ): JwFetchResult =
             sessionMutex.withLock {
                 val host = JwCookiePlan.hostOfUrl(url)
-                var scoped = false
-                if (host != null) {
-                    // 先恢复：restore 会返回本组已记录的教务域与认证域，
-                    // 写入作用域必须带上它们，否则 SSO 恢复途中换发的新票据落不进快照
-                    val recordedHosts = runCatching { cookieRestorer.restore(url) }.getOrDefault(emptySet())
-                    cookieStore.beginScope(group = host, hosts = recordedHosts + host)
-                    scoped = true
-                }
+                val scope =
+                    if (host != null) {
+                        // 先恢复：restore 会返回本组已记录的教务域与认证域，
+                        // 写入作用域必须带上它们，否则 SSO 恢复途中换发的新票据落不进快照
+                        val recordedHosts = runCatching { cookieRestorer.restore(url) }.getOrDefault(emptySet())
+                        cookieStore.beginScope(
+                            group = host,
+                            hosts = scopeHosts(adapter, url, host, recordedHosts),
+                        )
+                    } else {
+                        null
+                    }
                 try {
-                    fetchWithRetry(adapter, url, totalWeeks)
+                    val result = fetchWithRetry(adapter, url, totalWeeks)
+                    // 服务端已认可这份会话：此时才把本轮响应里的 Cookie 轮换写进快照
+                    cookieStore.commitScope(scope)
+                    result
                 } finally {
-                    if (scoped) cookieStore.endScope()
+                    cookieStore.endScope(scope)
                 }
             }
+
+        /**
+         * 写入作用域的主机集合：快照记录过的域 + 教务主机 + 适配器统一认证入口的同校主机。
+         *
+         * 后者不能省：老快照里可能还没有认证域（历史版本只存了教务 Cookie），
+         * 但会话过期时的静默恢复会访问统一认证域并收到新票据，这些 `Set-Cookie`
+         * 必须能进快照，否则下一轮又得从头恢复。跨校入口由 [JwCookiePlan.looksLikeAuthHost] 挡掉。
+         */
+        private fun scopeHosts(
+            adapter: JwAdapter,
+            url: String,
+            host: String,
+            recordedHosts: Set<String>,
+        ): Set<String> {
+            val ssoHost =
+                runCatching { adapter.ssoEntry(url) }
+                    .getOrNull()
+                    ?.let { JwCookiePlan.hostOfUrl(it) }
+                    ?.takeIf { JwCookiePlan.looksLikeAuthHost(it, host) }
+            return recordedHosts + host + listOfNotNull(ssoHost)
+        }
 
         /**
          * 主动保活（设计 §5.3）：只让学校看见「这个会话还在用」，不改课表。
@@ -220,9 +250,15 @@ class JwSyncManager
          */
         private suspend fun fireReadOnly(target: KeepAliveTarget) {
             val recordedHosts = runCatching { cookieRestorer.restore(target.url) }.getOrDefault(emptySet())
-            cookieStore.beginScope(group = target.host, hosts = recordedHosts + target.host)
+            val scope =
+                cookieStore.beginScope(
+                    group = target.host,
+                    hosts = scopeHosts(target.adapter, target.url, target.host, recordedHosts),
+                )
             try {
                 target.adapter.fetchSchedule(client, target.url, target.totalWeeks)
+                // 与正常抓取同一条底线：只有这次保活真的换回课表才提交新会话，失败不覆盖旧快照
+                cookieStore.commitScope(scope)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: JwException) {
@@ -230,7 +266,7 @@ class JwSyncManager
             } catch (_: IOException) {
                 // 网络抖动：由 Worker 的有限重试兜住
             } finally {
-                cookieStore.endScope()
+                cookieStore.endScope(scope)
             }
         }
 

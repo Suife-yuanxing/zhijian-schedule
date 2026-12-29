@@ -53,4 +53,19 @@ class JwCredentialPlaceholderTest {
             }
         }
     }
+
+    /** 2026-12-29 真机取证：密文在盘上但解不开时，界面不能再显示「尚未保存」 */
+    @Test
+    fun unreadableCiphertextIsNotReportedAsUnsaved() {
+        assertEquals(
+            JwCredentialPlaceholder.Unreadable,
+            jwCredentialPlaceholder(hasCredential = false, addressConfigured = true, unreadable = true),
+        )
+        assertEquals(
+            JwCredentialPlaceholder.Unreadable,
+            jwCredentialPlaceholder(hasCredential = false, addressConfigured = false, unreadable = true),
+        )
+        // 已经读出摘要时摘要优先，不让一个陈旧的失败标记盖住可用凭据
+        assertNull(jwCredentialPlaceholder(hasCredential = true, addressConfigured = true, unreadable = true))
+    }
 }

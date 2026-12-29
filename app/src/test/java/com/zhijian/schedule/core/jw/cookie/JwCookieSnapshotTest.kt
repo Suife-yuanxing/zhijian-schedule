@@ -94,14 +94,15 @@ class JwCookieSnapshotTest {
     }
 
     @Test
-    fun webViewUpdateKeepsFullAttributes() {
+    fun webViewScopedUpdateKeepsFullAttributes() {
         val okhttp = JwCookiePlan.fromOkHttp(cookie("JSESSIONID", "old", path = "/jsxsd", secure = true), now)
         val merged =
-            JwCookiePlan.mergeWebView(
+            JwCookieWebViewPlan.mergeHostCookies(
                 records = listOf(okhttp),
-                name = "JSESSIONID",
-                value = "new",
-                observedUrl = "https://$host/jsxsd/xskb_list.do",
+                host = host,
+                path = "/jsxsd",
+                pairs = listOf("JSESSIONID" to "new"),
+                observedUrl = "https://$host/jsxsd",
                 now = now + 5,
             )
         assertEquals(1, merged.size)
@@ -113,36 +114,222 @@ class JwCookieSnapshotTest {
     }
 
     @Test
-    fun webViewWithAmbiguousCandidatesDoesNotGuess() {
-        // 两条同名记录都可能适用这个页面：猜错一条就把值写到错误作用域
+    fun webViewScopedUpdateKeepsSameNameAcrossPathsSeparate() {
+        // 东莞职院真机实测：根路径与 /jsxsd 各有一条 JSESSIONID，必须各改各的
         val root = JwCookiePlan.fromOkHttp(cookie("JSESSIONID", "a", path = "/"), now)
         val sub = JwCookiePlan.fromOkHttp(cookie("JSESSIONID", "b", path = "/jsxsd"), now)
-        val merged =
-            JwCookiePlan.mergeWebView(
+        val afterRoot =
+            JwCookieWebViewPlan.mergeHostCookies(
                 records = listOf(root, sub),
-                name = "JSESSIONID",
-                value = "observed",
-                observedUrl = "https://$host/jsxsd/xskb_list.do",
+                host = host,
+                path = "/",
+                pairs = listOf("JSESSIONID" to "a2"),
+                observedUrl = "https://$host/",
                 now = now + 5,
             )
-        // 不覆盖任何一条完整记录，只多出一条 WebView 回退记录
-        assertEquals(3, merged.size)
-        assertEquals("a", merged.first { it.path == "/" }.value)
-        assertEquals("b", merged.first { it.path == "/jsxsd" && !it.fromWebView }.value)
+        val afterSub =
+            JwCookieWebViewPlan.mergeHostCookies(
+                records = afterRoot,
+                host = host,
+                path = "/jsxsd",
+                pairs = listOf("JSESSIONID" to "b2"),
+                observedUrl = "https://$host/jsxsd",
+                now = now + 10,
+            )
+        assertEquals(2, afterSub.size)
+        assertEquals("a2", afterSub.first { it.path == "/" }.value)
+        assertEquals("b2", afterSub.first { it.path == "/jsxsd" }.value)
     }
 
     @Test
-    fun restorePlanSkipsNamesAlreadyInSystem() {
+    fun extraPairsSubtractsShallowerCookiesByCount() {
+        val baseline = listOf("JSESSIONID" to "root", "SERVERID" to "1")
+        val probe = listOf("JSESSIONID" to "sub", "SERVERID" to "1", "JSESSIONID" to "root")
+        assertEquals(listOf("JSESSIONID" to "sub"), JwCookieWebViewPlan.extraPairs(probe, baseline))
+        // 同名同值的两条 Cookie 分属两个路径时，多出来的一条也必须被认出来
+        val sameValue = listOf("JSESSIONID" to "root", "JSESSIONID" to "root")
+        assertEquals(
+            listOf("JSESSIONID" to "root"),
+            JwCookieWebViewPlan.extraPairs(sameValue, listOf("JSESSIONID" to "root")),
+        )
+    }
+
+    @Test
+    fun shallowerObservationCleansDeeperFallbackGuess() {
+        // 旧版本把 CASTGC 记在 /authserver/reAuthCheck；新采集在 /authserver 看到同值，应清掉旧路径
+        val stale =
+            JwCookieRecord(
+                name = "CASTGC",
+                value = "tgt",
+                domain = "authserver.dgpt.edu.cn",
+                path = "/authserver/reAuthCheck",
+                fromWebView = true,
+                savedAt = now - 100,
+            )
+        val fresh =
+            JwCookieWebViewPlan.mergeHostCookies(
+                records = listOf(stale),
+                host = "authserver.dgpt.edu.cn",
+                path = "/authserver",
+                pairs = listOf("CASTGC" to "tgt"),
+                observedUrl = "https://authserver.dgpt.edu.cn/authserver",
+                now = now,
+            )
+        assertEquals(1, fresh.size)
+        assertEquals("/authserver", fresh.single().path)
+        // 同名不同值（根路径与 /jsxsd 各一条 JSESSIONID）不能被当成旧猜测清掉
+        val root =
+            JwCookieRecord(
+                name = "JSESSIONID",
+                value = "root",
+                domain = host,
+                path = "/",
+                fromWebView = true,
+                savedAt = now,
+            )
+        val sub =
+            JwCookieRecord(
+                name = "JSESSIONID",
+                value = "sub",
+                domain = host,
+                path = "/jsxsd",
+                fromWebView = true,
+                savedAt = now,
+            )
+        val both =
+            JwCookieWebViewPlan.mergeHostCookies(
+                records = listOf(root, sub),
+                host = host,
+                path = "/",
+                pairs = listOf("JSESSIONID" to "root"),
+                observedUrl = "https://$host/",
+                now = now,
+            )
+        assertEquals(2, both.size)
+        assertEquals("sub", both.first { it.path == "/jsxsd" }.value)
+    }
+
+    @Test
+    fun probePathsWalkFromRootToLeaf() {
+        assertEquals(
+            listOf("/", "/jsxsd", "/jsxsd/xskb", "/jsxsd/xskb/xskb_list.do"),
+            JwCookieWebViewPlan.probePaths("https://$host/jsxsd/xskb/xskb_list.do?x=1"),
+        )
+        assertEquals(listOf("/"), JwCookieWebViewPlan.probePaths("https://$host/"))
+        assertEquals("/", JwCookieWebViewPlan.parentPath("/jsxsd"))
+        assertEquals("/authserver", JwCookieWebViewPlan.parentPath("/authserver/login"))
+        assertNull(JwCookieWebViewPlan.parentPath("/"))
+    }
+
+    @Test
+    fun namesScopedAtPathOnlyCountsCookiesOwnedByThatPath() {
+        // 根路径同名 Cookie 会被 getCookie(/jsxsd) 一起带出来，不能算作 /jsxsd 自己已有
+        assertEquals(
+            setOf("JSESSIONID"),
+            JwCookieWebViewPlan.namesScopedAtPath(
+                pathHeader = "JSESSIONID=sub; SERVERID=1; JSESSIONID=root",
+                parentHeader = "JSESSIONID=root; SERVERID=1",
+            ),
+        )
+        val shared =
+            JwCookieWebViewPlan.namesScopedAtPath(
+                pathHeader = "JSESSIONID=root; SERVERID=1",
+                parentHeader = "JSESSIONID=root; SERVERID=1",
+            )
+        assertTrue(shared.isEmpty())
+        assertEquals(setOf("CASTGC"), JwCookieWebViewPlan.namesScopedAtPath("CASTGC=x", parentHeader = null))
+    }
+
+    @Test
+    fun webViewProbeSequenceSplitsRootAndPathScopedCookies() {
+        // 模拟 2026-12-29 真机 getCookie 实测结构：根路径与 /jsxsd、/authserver 各自一条
+        val jwRoot = listOf("SERVERID" to "139", "name" to "x", "JSESSIONID" to "root")
+        var jwRecords =
+            JwCookieWebViewPlan.mergeHostCookies(
+                records = emptyList(),
+                host = host,
+                path = "/",
+                pairs = jwRoot,
+                observedUrl = "https://$host/",
+                now = now,
+            )
+        val jsxsdHeader = "JSESSIONID=sub; SERVERID=139; name=x; JSESSIONID=root"
+        val jsxsdExtras = JwCookieWebViewPlan.extraPairs(JwCookiePlan.parseCookieHeader(jsxsdHeader), jwRoot)
+        assertEquals(listOf("JSESSIONID" to "sub"), jsxsdExtras)
+        jwRecords =
+            JwCookieWebViewPlan.mergeHostCookies(
+                records = jwRecords,
+                host = host,
+                path = "/jsxsd",
+                pairs = jsxsdExtras,
+                observedUrl = "https://$host/jsxsd",
+                now = now,
+            )
+        assertEquals(4, jwRecords.size)
+        assertEquals("root", jwRecords.first { it.path == "/" && it.name == "JSESSIONID" }.value)
+        assertEquals("sub", jwRecords.first { it.path == "/jsxsd" && it.name == "JSESSIONID" }.value)
+
+        val authHost = "authserver.dgpt.edu.cn"
+        val authRoot = listOf("MULTIFACTOR_BROWSER_FINGERPRINT" to "fp", "happyVoyage" to "h")
+        var authRecords =
+            JwCookieWebViewPlan.mergeHostCookies(
+                records = emptyList(),
+                host = authHost,
+                path = "/",
+                pairs = authRoot,
+                observedUrl = "https://$authHost/",
+                now = now,
+            )
+        val serverHeader = "route=r; JSESSIONID=sid; CASTGC=tgt; MULTIFACTOR_BROWSER_FINGERPRINT=fp; happyVoyage=h"
+        val authExtras = JwCookieWebViewPlan.extraPairs(JwCookiePlan.parseCookieHeader(serverHeader), authRoot)
+        assertEquals(
+            listOf("route" to "r", "JSESSIONID" to "sid", "CASTGC" to "tgt"),
+            authExtras,
+        )
+        authRecords =
+            JwCookieWebViewPlan.mergeHostCookies(
+                records = authRecords,
+                host = authHost,
+                path = "/authserver",
+                pairs = authExtras,
+                observedUrl = "https://$authHost/authserver",
+                now = now,
+            )
+        assertEquals("/", authRecords.first { it.name == "MULTIFACTOR_BROWSER_FINGERPRINT" }.path)
+        assertEquals("/authserver", authRecords.first { it.name == "CASTGC" }.path)
+    }
+
+    @Test
+    fun restorePlanSkipsNamesAlreadyInSystemAtSamePath() {
         val snapshot = JwCookiePlan.fromOkHttp(cookie("JSESSIONID", "old"), now)
         val plan =
             JwCookiePlan.restorePlan(
                 records = listOf(snapshot),
                 allowedHosts = listOf(host),
-                existingNamesByHost = mapOf(host to setOf("JSESSIONID")),
+                existingNamesByPath = mapOf(JwCookiePlan.pathKey(host, "/") to setOf("JSESSIONID")),
                 now = now,
             )
         // 系统里已有同名 Cookie = 用户刚登录过，旧快照不得覆盖
         assertTrue(plan.isEmpty())
+    }
+
+    @Test
+    fun restorePlanChecksPathSoOtherPathDoesNotSkipMissingCookie() {
+        val root = JwCookiePlan.fromOkHttp(cookie("JSESSIONID", "root", path = "/"), now)
+        val sub = JwCookiePlan.fromOkHttp(cookie("JSESSIONID", "sub", path = "/jsxsd"), now)
+        val plan =
+            JwCookiePlan.restorePlan(
+                records = listOf(root, sub),
+                allowedHosts = listOf(host),
+                existingNamesByPath =
+                    mapOf(
+                        JwCookiePlan.pathKey(host, "/") to setOf("JSESSIONID"),
+                        JwCookiePlan.pathKey(host, "/jsxsd") to emptySet(),
+                    ),
+                now = now,
+            )
+        // 根路径已有 JSESSIONID 不能把 /jsxsd 那条也一起跳过
+        assertEquals(listOf("/jsxsd"), plan.map { it.path })
     }
 
     @Test
@@ -154,7 +341,7 @@ class JwCookieSnapshotTest {
             JwCookiePlan.restorePlan(
                 records = listOf(live, dead, foreign),
                 allowedHosts = listOf(host),
-                existingNamesByHost = emptyMap(),
+                existingNamesByPath = emptyMap(),
                 now = now,
             )
         assertEquals(listOf("a"), plan.map { it.name })

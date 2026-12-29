@@ -72,14 +72,27 @@ class JwCredentialStore
         private val file = File(context.noBackupFilesDir, FILE_NAME)
         private val mutex = Mutex()
         private val _summary = MutableStateFlow<JwCredentialSummary?>(null)
+        private val _unreadable = MutableStateFlow(false)
 
-        /** 已保存凭据的摘要；null = 没存过（或密钥失效后读不出来） */
+        /** 已保存凭据的摘要；null = 没存过，或密文读不出来（此时 [unreadable] 为 true） */
         val summary: StateFlow<JwCredentialSummary?> = _summary.asStateFlow()
+
+        /**
+         * 磁盘上有密文，但当前设备读不出来（密钥已变化、密文损坏或数据来自其他设备）。
+         *
+         * 之前这种情况与「从未保存」都表现为摘要为 null，设置页只能说「尚未保存」，
+         * 用户刚记住的账号看起来凭空消失了。单独记一个状态，界面才能说清真相并给出重存入口。
+         */
+        val unreadable: StateFlow<Boolean> = _unreadable.asStateFlow()
 
         /** 从磁盘重读一次摘要。构造函数里不碰 IO，避免 Hilt 在主线程建单例时读盘 */
         suspend fun refresh() {
             withContext(Dispatchers.IO) {
-                mutex.withLock { _summary.value = readLocked()?.toSummary() }
+                mutex.withLock {
+                    val record = readLocked()
+                    _summary.value = record?.toSummary()
+                    _unreadable.value = record == null && file.isFile
+                }
             }
         }
 
@@ -87,7 +100,9 @@ class JwCredentialStore
         suspend fun load(): JwCredential? =
             withContext(Dispatchers.IO) {
                 mutex.withLock {
-                    val record = readLocked() ?: return@withLock null
+                    val record = readLocked()
+                    _unreadable.value = record == null && file.isFile
+                    if (record == null) return@withLock null
                     JwCredential(
                         origin = record.origin,
                         username = record.username,
@@ -115,7 +130,10 @@ class JwCredentialStore
                         )
                     val sealed = crypto.encrypt(json.encodeToString(record)) ?: return@withLock false
                     val ok = writeAtomically(sealed)
-                    if (ok) _summary.value = record.toSummary()
+                    if (ok) {
+                        _summary.value = record.toSummary()
+                        _unreadable.value = false
+                    }
                     ok
                 }
             }
@@ -126,6 +144,7 @@ class JwCredentialStore
                     runCatching { file.delete() }
                     runCatching { tempFile().delete() }
                     _summary.value = null
+                    _unreadable.value = false
                 }
             }
         }

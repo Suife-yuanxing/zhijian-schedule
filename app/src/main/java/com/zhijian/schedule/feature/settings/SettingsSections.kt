@@ -149,6 +149,9 @@ internal enum class JwCredentialPlaceholder {
 
     /** 地址有了，但还没在教务页登录成功过 */
     NoCredential,
+
+    /** 磁盘上有保存过的密文，但当前设备密钥读不出来：不是没存过，不能假装没存过 */
+    Unreadable,
 }
 
 /**
@@ -160,9 +163,11 @@ internal enum class JwCredentialPlaceholder {
 internal fun jwCredentialPlaceholder(
     hasCredential: Boolean,
     addressConfigured: Boolean,
+    unreadable: Boolean = false,
 ): JwCredentialPlaceholder? =
     when {
         hasCredential -> null
+        unreadable -> JwCredentialPlaceholder.Unreadable
         addressConfigured -> JwCredentialPlaceholder.NoCredential
         else -> JwCredentialPlaceholder.NoAddress
     }
@@ -173,11 +178,12 @@ internal fun JwCredentialSection(
     enabled: Boolean,
     autoFillEnabled: Boolean,
     credential: JwCredentialSummary?,
+    unreadable: Boolean = false,
     onToggleAutoFill: (Boolean) -> Unit,
     onClear: () -> Unit,
 ) {
     val colors = LocalCourseColors.current
-    val placeholder = jwCredentialPlaceholder(credential != null, enabled)
+    val placeholder = jwCredentialPlaceholder(credential != null, enabled, unreadable)
     SettingsCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -219,6 +225,25 @@ internal fun JwCredentialSection(
                     color = colors.textMuted,
                     fontSize = 12.sp,
                 )
+
+            JwCredentialPlaceholder.Unreadable -> {
+                Text(
+                    text =
+                        "已保存的记录无法读取（本机密钥已变化，或数据来自其他设备）。" +
+                            "重新登录成功后点「记住」会覆盖重存",
+                    color = colors.textMuted,
+                    fontSize = 12.sp,
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "旧密文仍在本机，未上传",
+                        color = colors.textMuted,
+                        fontSize = 12.sp,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TapTextButton(onClick = onClear) { Text("清除") }
+                }
+            }
         }
     }
 }

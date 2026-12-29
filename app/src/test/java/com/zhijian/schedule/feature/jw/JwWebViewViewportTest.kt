@@ -61,4 +61,19 @@ class JwWebViewViewportTest {
         assertTrue(js.contains("document.body"))
         assertFalse(js.contains("querySelectorAll"))
     }
+
+    /**
+     * 2026-12-29 东莞职院多因子页真机取证：`window.innerHeight=499`、html 已被撑到 499px，
+     * 但 `100vh` 仍量出 0；只改 html 高度救不回 vh。改写规则 + 真实像素变量是唯一有效路径。
+     */
+    @Test
+    fun `vh unit repair rewrites broken viewport units via real pixel variable`() {
+        val js = VH_UNIT_REPAIR_JS
+        assertTrue(js.contains("--zj-vh-unit"))
+        assertTrue(js.contains("100vh"))
+        assertTrue(js.contains("calc(var("))
+        assertTrue(js.contains("addEventListener('resize'"))
+        // vh 本来正常时必须一个字节都不改
+        assertTrue(js.contains("if (vh > 1) return;"))
+    }
 }

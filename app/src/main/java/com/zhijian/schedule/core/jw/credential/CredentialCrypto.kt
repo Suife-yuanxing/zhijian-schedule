@@ -24,7 +24,7 @@ class CredentialCrypto
     @Inject
     constructor() {
         fun encrypt(plain: String): String? {
-            val key = secretKey() ?: return null
+            val key = getOrCreateKey() ?: return null
             return runCatching {
                 val blob = CredentialBlob.seal(key, plain.toByteArray(Charsets.UTF_8))
                 Base64.getEncoder().encodeToString(blob)
@@ -32,19 +32,22 @@ class CredentialCrypto
         }
 
         fun decrypt(encoded: String): String? {
-            val key = secretKey() ?: return null
+            // 读取侧绝不顺手生成新密钥：密钥缺失时旧密文本就解不开，此时再造一把
+            // 只会让「为什么读不出来」更难查，也白白留下一个与密文不匹配的别名。
+            val key = existingKey() ?: return null
             return runCatching {
                 val blob = Base64.getDecoder().decode(encoded.trim())
                 CredentialBlob.open(key, blob)?.toString(Charsets.UTF_8)
             }.getOrNull()
         }
 
-        private fun secretKey(): SecretKey? =
+        private fun existingKey(): SecretKey? =
             runCatching {
                 val store = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-                val existing = store.getEntry(KEY_ALIAS, null) as? KeyStore.SecretKeyEntry
-                existing?.secretKey ?: generateKey()
+                (store.getEntry(KEY_ALIAS, null) as? KeyStore.SecretKeyEntry)?.secretKey
             }.getOrNull()
+
+        private fun getOrCreateKey(): SecretKey? = existingKey() ?: runCatching { generateKey() }.getOrNull()
 
         private fun generateKey(): SecretKey {
             val spec =

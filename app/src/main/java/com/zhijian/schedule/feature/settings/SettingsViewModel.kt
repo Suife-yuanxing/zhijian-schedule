@@ -52,6 +52,8 @@ data class SettingsUiState(
     val message: String? = null,
     /** 已保存的教务账号摘要；null = 没存过或密钥失效读不出来。**永远不含密码** */
     val jwCredential: JwCredentialSummary? = null,
+    /** 磁盘上有密文但当前读不出来：不能再显示成「尚未保存」 */
+    val jwCredentialUnreadable: Boolean = false,
 )
 
 /**
@@ -107,6 +109,11 @@ class SettingsViewModel
             viewModelScope.launch {
                 credentialStore.refresh()
                 credentialStore.summary.collect { summary -> uiState = uiState.copy(jwCredential = summary) }
+            }
+            viewModelScope.launch {
+                credentialStore.unreadable.collect { flag ->
+                    uiState = uiState.copy(jwCredentialUnreadable = flag)
+                }
             }
             viewModelScope.launch {
                 combine(
